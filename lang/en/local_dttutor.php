@@ -68,6 +68,7 @@ $string['enabled_by_default'] = 'Enable the tutor in new courses';
 $string['enabled_by_default_desc'] = 'New courses start with the tutor switched on, so a site-wide rollout does not have to be done course by course. Teachers can still switch it off in their own course.';
 $string['error_api_not_configured'] = 'API configuration is missing. Please check your settings.';
 $string['error_attempt_later'] = 'An error occurred. Please try again later.';
+$string['error_conversation_counter_unavailable'] = 'The message counter of this conversation is not available right now, so the message was not sent. Please try again in a moment.';
 $string['error_conversation_message_limit'] = 'This conversation has reached its limit of {$a} messages. Start a new conversation to keep asking.';
 $string['error_conversation_not_started'] = 'The conversation could not be started, so the question was not sent. Please try again.';
 $string['error_history_unavailable'] = 'The previous conversation could not be loaded. You can keep chatting.';

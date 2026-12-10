@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+
+- **The per-conversation message cap no longer fails open or resets on a cache purge**: the counter moved from the application cache to a database row (`config_plugins`, read and written directly) updated under a Moodle lock; when the lock or the row cannot be used the message is refused. Tests: `tests/proxy/conversation_gate_test.php`
 - **The request limit of the suite also covers the answers of the tutor (DTT-SEC-006-R1)**: the Datacurso AI Provider now counts the start of a conversation (`/chat/start/v2`, 10 per user per day by default), but the answer goes through the chat proxy with its own request, outside the provider, and the proxy went on answering when the start failed. `\local_dttutor\proxy\conversation_gate` now decides, before the answer is requested: a start refused by the limit is refused to the user (HTTP 429 with the message and the time to try again, shown by the chat as before); a question is only answered in the conversation Moodle stored for that user, course and module after an accepted start, and a failed start no longer lets the answer through; and each conversation accepts a bounded number of messages (new setting *Messages per conversation*, 30 by default, `0` for no cap). Nothing errors when the administrator configured nothing. Tests: `tests/proxy/conversation_gate_test.php`
 
 ## [2.0.16] - 2026-11-09

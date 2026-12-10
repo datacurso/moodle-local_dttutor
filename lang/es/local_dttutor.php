@@ -68,6 +68,7 @@ $string['enabled_by_default'] = 'Activar el tutor en los cursos nuevos';
 $string['enabled_by_default_desc'] = 'Los cursos nuevos empiezan con el tutor activado, de modo que la puesta en marcha en todo el sitio no obliga a entrar curso por curso. El docente puede desactivarlo en su curso.';
 $string['error_api_not_configured'] = 'Falta la configuración de la API. Por favor, revise su configuración.';
 $string['error_attempt_later'] = 'Ocurrió un error. Por favor, inténtelo de nuevo más tarde.';
+$string['error_conversation_counter_unavailable'] = 'El contador de mensajes de esta conversación no está disponible en este momento, por lo que el mensaje no se envió. Intente de nuevo en unos instantes.';
 $string['error_conversation_message_limit'] = 'Esta conversación alcanzó su límite de {$a} mensajes. Inicie una conversación nueva para seguir preguntando.';
 $string['error_conversation_not_started'] = 'No se pudo iniciar la conversación, por lo que la pregunta no se envió. Inténtelo de nuevo.';
 $string['error_history_unavailable'] = 'No se pudo cargar la conversación anterior. Puede seguir conversando.';

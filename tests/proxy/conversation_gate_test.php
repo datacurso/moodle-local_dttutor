@@ -311,4 +311,45 @@ final class conversation_gate_test extends \advanced_testcase {
 
         $this->assertSame(0, conversation_gate::messages_taken('gone'));
     }
+
+    /**
+     * The counter lives in the database: purging every cache does not give the conversation new messages.
+     */
+    public function test_cap_survives_a_cache_purge(): void {
+        $this->resetAfterTest();
+        set_config(conversation_gate::SETTING, '2', 'local_dttutor');
+        $user = $this->getDataGenerator()->create_user();
+        $course = $this->getDataGenerator()->create_course();
+        $this->start((int)$user->id, (int)$course->id, null, 'purged');
+        conversation_gate::admit((int)$user->id, (int)$course->id, null, 'purged', null);
+        conversation_gate::admit((int)$user->id, (int)$course->id, null, 'purged', null);
+
+        purge_all_caches();
+
+        $refusal = conversation_gate::admit((int)$user->id, (int)$course->id, null, 'purged', null);
+        $this->assertSame(429, $refusal['status']);
+        $this->assertSame('conversation_message_limit', $refusal['body']['error']);
+        $this->assertSame(2, conversation_gate::messages_taken('purged'));
+    }
+
+    /**
+     * When the counter cannot be used (no lock can be obtained) the message is refused, never admitted.
+     */
+    public function test_message_is_refused_when_the_counter_is_unavailable(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $course = $this->getDataGenerator()->create_course();
+        $this->start((int)$user->id, (int)$course->id, null, 'locked');
+
+        $CFG->lock_factory = '\\core\\lock\\does_not_exist';
+        $refusal = conversation_gate::admit((int)$user->id, (int)$course->id, null, 'locked', null);
+        $this->assertDebuggingCalled();
+        $this->assertSame(503, $refusal['status']);
+        $this->assertSame(get_string('error_conversation_counter_unavailable', 'local_dttutor'), $refusal['body']['message']);
+
+        unset($CFG->lock_factory);
+        $this->assertSame(0, conversation_gate::messages_taken('locked'));
+        $this->assertNull(conversation_gate::admit((int)$user->id, (int)$course->id, null, 'locked', null));
+    }
 }

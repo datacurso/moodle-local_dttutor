@@ -49,8 +49,23 @@ class conversation_gate {
     /** @var string Setting holding the messages one conversation accepts; 0 turns the cap off. */
     public const SETTING = 'maxconversationmessages';
 
-    /** @var string Prefix of the cache keys holding the messages used by each conversation. */
-    private const CACHE_PREFIX = 'msgcount_';
+    /** @var string Prefix of the counter rows holding the messages used by each conversation. */
+    private const COUNTER_PREFIX = 'msgcount_';
+
+    /** @var string Component the counter rows are stored under in config_plugins. */
+    private const COUNTER_PLUGIN = 'local_dttutor';
+
+    /** @var string Type of the lock factory the counters share. */
+    private const LOCK_TYPE = 'local_dttutor_msgcount';
+
+    /** @var string[] Error codes this gate raises itself; any other failure means the counter is unavailable. */
+    private const OWN_ERRORS = ['error_conversation_message_limit', 'error_conversation_counter_unavailable'];
+
+    /** @var int Seconds a message waits for the lock of its conversation. */
+    private const LOCK_TIMEOUT = 5;
+
+    /** @var int Seconds after which a lock left by a dead request is released. */
+    private const LOCK_MAX_LIFETIME = 30;
 
     /**
      * Messages one conversation accepts.
@@ -170,22 +185,56 @@ class conversation_gate {
      * Called before the answer is requested, so a refused message costs nothing. A message that is
      * taken counts even when its answer fails: the cap bounds attempts, not successes.
      *
+     * The counter is a row of the database (config_plugins, read and written directly, never through
+     * the cached config API), so it survives a cache purge, an upgrade or a cache store evicting keys,
+     * and is shared by every web server. The read, the increment and the write happen under a Moodle
+     * lock, so two simultaneous messages cannot both take the last place. It fails closed: when the
+     * lock or the counter cannot be used the message is refused.
+     *
      * @param string $sessionid Conversation handle.
-     * @throws \moodle_exception When the conversation already took its maximum of messages.
+     * @param int $locktimeout Seconds to wait for the lock of the conversation.
+     * @throws \moodle_exception When the conversation already took its maximum of messages, or the
+     *                           counter could not be read or written.
      */
-    public static function take_message(string $sessionid): void {
+    public static function take_message(string $sessionid, int $locktimeout = self::LOCK_TIMEOUT): void {
+        global $DB;
+
         $max = self::max_messages();
         if ($max === 0) {
             return;
         }
 
-        $cache = self::cache();
-        $key = self::cache_key($sessionid);
-        $used = $cache === null ? 0 : (int)$cache->get($key);
-        if ($used >= $max) {
-            throw new \moodle_exception('error_conversation_message_limit', 'local_dttutor', '', $max);
+        $name = self::counter_name($sessionid);
+        $lock = null;
+        try {
+            $factory = \core\lock\lock_config::get_lock_factory(self::LOCK_TYPE);
+            $lock = $factory->get_lock($name, $locktimeout, self::LOCK_MAX_LIFETIME);
+            if ($lock === false) {
+                throw new \moodle_exception('error_conversation_counter_unavailable', 'local_dttutor');
+            }
+
+            $conditions = ['plugin' => self::COUNTER_PLUGIN, 'name' => $name];
+            $row = $DB->get_record('config_plugins', $conditions, 'id, value');
+            $used = $row ? (int)$row->value : 0;
+            if ($used >= $max) {
+                throw new \moodle_exception('error_conversation_message_limit', 'local_dttutor', '', $max);
+            }
+            if ($row) {
+                $DB->set_field('config_plugins', 'value', (string)($used + 1), ['id' => $row->id]);
+            } else {
+                $DB->insert_record('config_plugins', (object)($conditions + ['value' => '1']));
+            }
+        } catch (\Throwable $e) {
+            if ($e instanceof \moodle_exception && in_array($e->errorcode, self::OWN_ERRORS, true)) {
+                throw $e;
+            }
+            debugging('Conversation counter unavailable: ' . get_class($e), DEBUG_DEVELOPER);
+            throw new \moodle_exception('error_conversation_counter_unavailable', 'local_dttutor');
+        } finally {
+            if ($lock) {
+                $lock->release();
+            }
         }
-        $cache?->set($key, $used + 1);
     }
 
     /**
@@ -195,8 +244,12 @@ class conversation_gate {
      * @return int
      */
     public static function messages_taken(string $sessionid): int {
-        $cache = self::cache();
-        return $cache === null ? 0 : (int)$cache->get(self::cache_key($sessionid));
+        global $DB;
+        $value = $DB->get_field('config_plugins', 'value', [
+            'plugin' => self::COUNTER_PLUGIN,
+            'name' => self::counter_name($sessionid),
+        ]);
+        return $value === false ? 0 : (int)$value;
     }
 
     /**
@@ -205,30 +258,20 @@ class conversation_gate {
      * @param string $sessionid Conversation handle.
      */
     public static function forget(string $sessionid): void {
-        self::cache()?->delete(self::cache_key($sessionid));
+        global $DB;
+        $DB->delete_records('config_plugins', [
+            'plugin' => self::COUNTER_PLUGIN,
+            'name' => self::counter_name($sessionid),
+        ]);
     }
 
     /**
-     * Cache key of a conversation.
+     * Name of the counter row of a conversation.
      *
      * @param string $sessionid Conversation handle.
      * @return string
      */
-    private static function cache_key(string $sessionid): string {
-        return self::CACHE_PREFIX . sha1($sessionid);
-    }
-
-    /**
-     * Cache holding the counters; it is the one of the conversations, so it is shared by every web server.
-     *
-     * @return \cache|null Null when the cache cannot be built.
-     */
-    private static function cache(): ?\cache {
-        try {
-            return \cache::make('local_dttutor', 'sessions');
-        } catch (\Throwable $e) {
-            debugging('Conversation cache unavailable: ' . get_class($e), DEBUG_DEVELOPER);
-            return null;
-        }
+    private static function counter_name(string $sessionid): string {
+        return self::COUNTER_PREFIX . sha1($sessionid);
     }
 }
