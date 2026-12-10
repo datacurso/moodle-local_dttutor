@@ -68,6 +68,7 @@ $string['enabled_by_default'] = 'Tutor in neuen Kursen aktivieren';
 $string['enabled_by_default_desc'] = 'Neue Kurse starten mit eingeschaltetem Tutor, sodass die Einführung nicht Kurs für Kurs erfolgen muss. Lehrende können ihn im eigenen Kurs abschalten.';
 $string['error_api_not_configured'] = 'API-Konfiguration fehlt. Bitte überprüfen Sie Ihre Einstellungen.';
 $string['error_attempt_later'] = 'Ein Fehler ist aufgetreten. Bitte versuchen Sie es später noch einmal.';
+$string['error_conversation_counter_unavailable'] = 'Der Nachrichtenzähler dieser Unterhaltung ist derzeit nicht verfügbar, daher wurde die Nachricht nicht gesendet. Bitte versuchen Sie es gleich noch einmal.';
 $string['error_conversation_message_limit'] = 'Diese Unterhaltung hat ihr Limit von {$a} Nachrichten erreicht. Starten Sie eine neue Unterhaltung, um weiterzufragen.';
 $string['error_conversation_not_started'] = 'Die Unterhaltung konnte nicht gestartet werden, daher wurde die Frage nicht gesendet. Bitte versuchen Sie es erneut.';
 $string['error_history_unavailable'] = 'Die vorherige Unterhaltung konnte nicht geladen werden. Sie können weiter chatten.';

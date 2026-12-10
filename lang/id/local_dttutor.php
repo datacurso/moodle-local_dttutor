@@ -68,6 +68,7 @@ $string['enabled_by_default'] = 'Aktifkan tutor di kursus baru';
 $string['enabled_by_default_desc'] = 'Kursus baru dimulai dengan tutor aktif, sehingga penerapan tidak perlu dilakukan satu per satu. Pengajar tetap dapat menonaktifkannya di kursusnya.';
 $string['error_api_not_configured'] = 'Konfigurasi API hilang. Silakan periksa pengaturan Anda.';
 $string['error_attempt_later'] = 'Terjadi kesalahan. Silakan coba lagi nanti.';
+$string['error_conversation_counter_unavailable'] = 'Penghitung pesan percakapan ini sedang tidak tersedia, sehingga pesan tidak dikirim. Silakan coba lagi sebentar lagi.';
 $string['error_conversation_message_limit'] = 'Percakapan ini telah mencapai batas {$a} pesan. Mulai percakapan baru untuk terus bertanya.';
 $string['error_conversation_not_started'] = 'Percakapan tidak dapat dimulai, sehingga pertanyaan tidak dikirim. Silakan coba lagi.';
 $string['error_history_unavailable'] = 'Percakapan sebelumnya tidak dapat dimuat. Anda dapat terus mengobrol.';
