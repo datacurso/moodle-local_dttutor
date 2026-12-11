@@ -116,6 +116,7 @@ class session_store {
     public static function forget(string $remotesessionid): void {
         global $DB;
         $DB->delete_records(self::TABLE, ['remotesessionid' => $remotesessionid]);
+        \local_dttutor\proxy\conversation_gate::forget($remotesessionid);
     }
 
     /**
