@@ -174,7 +174,8 @@ class session_store {
             return null;
         }
 
-        return (int)($response['deleted_sessions'] ?? 0);
+        // Confirmed by tutoria_api::purge_conversations(), which refuses any answer that is not.
+        return (int)$response['deleted_sessions'];
     }
 
     /**

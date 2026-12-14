@@ -102,6 +102,23 @@ final class tutoria_api_test extends \advanced_testcase {
     }
 
     /**
+     * DTT-PRIV-006: opening a session names the user by pseudonym only, never by the real id.
+     */
+    public function test_start_session_v2_sends_the_pseudonym_and_not_the_real_user_id(): void {
+        $this->resetAfterTest();
+        $fake = new fake_ai_client();
+        $fake->enqueue($this->session_response('remote-pseudonym'));
+        $api = new tutoria_api($fake);
+
+        $api->start_session_v2(2, 31337, 7);
+
+        $body = $fake->calls[0]['body'];
+        $this->assertArrayNotHasKey('user_id', $body);
+        $this->assertSame($fake->pseudonymise_userid(31337), $body['userid']);
+        $this->assertStringNotContainsString('31337', json_encode($body));
+    }
+
+    /**
      * MDL-INT-018: reusing and validating the remote conversation.
      */
     public function test_forget_cached_session_clears_the_v2_key(): void {

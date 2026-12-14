@@ -25,6 +25,7 @@
 namespace local_dttutor\httpclient;
 
 use cache;
+use local_dttutor\event\conversations_purged;
 use local_dttutor\local\pending_deletion;
 use local_dttutor\session_store;
 use moodle_exception;
@@ -114,7 +115,8 @@ class tutoria_api {
 
         $requestdata = [
             'course_id' => (string) $courseid,
-            'user_id' => (string) $userid,
+            // Only the pseudonym names the user: the real Moodle id never leaves the site.
+            'userid' => $this->client->pseudonymise_userid($userid),
         ];
         if ($cmid !== null) {
             $requestdata['module_id'] = (string) $cmid;
@@ -349,7 +351,7 @@ class tutoria_api {
      *                           the user.
      * @return array Response with the number of conversations and messages deleted.
      * @throws \coding_exception If neither a user nor a course is given.
-     * @throws moodle_exception If the request fails.
+     * @throws moodle_exception If the request fails or the service does not confirm the deletion.
      * @since Moodle 4.5
      */
     public function purge_conversations(?int $userid, ?int $courseid = null): array {
@@ -368,7 +370,40 @@ class tutoria_api {
             $payload['course_id'] = (string)$courseid;
         }
 
-        return $this->client->request('POST', '/chat/sessions/purge', $payload) ?? [];
+        $response = $this->client->request('POST', '/chat/sessions/purge', $payload) ?? [];
+
+        // Any successful answer is not a deletion: the service must say that it was carried out
+        // and how much it removed. Otherwise the deletion stays pending and is asked for again.
+        if (!self::is_confirmed_purge($response)) {
+            throw new moodle_exception('error_unexpected', 'local_dttutor');
+        }
+
+        conversations_purged::record(
+            $userid === null ? 'course' : ($courseid === null ? 'user' : 'user_in_course'),
+            $courseid ?? 0,
+            (int)$response['deleted_sessions'],
+            (int)$response['deleted_messages']
+        );
+
+        return $response;
+    }
+
+    /**
+     * Whether the answer to a purge confirms that the deletion was carried out.
+     *
+     * @param array $response Decoded answer of the service.
+     * @return bool
+     */
+    private static function is_confirmed_purge(array $response): bool {
+        if (($response['deleted'] ?? null) !== true) {
+            return false;
+        }
+        foreach (['deleted_sessions', 'deleted_messages'] as $count) {
+            if (!isset($response[$count]) || !is_int($response[$count]) || $response[$count] < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

@@ -100,6 +100,7 @@ final class purge_conversations_test extends \advanced_testcase {
      */
     public function test_a_course_narrows_the_scope_of_the_deletion(): void {
         $fake = new fake_ai_client();
+        $fake->enqueue(['deleted' => true, 'deleted_sessions' => 0, 'deleted_messages' => 0]);
         $api = new tutoria_api($fake);
 
         $api->purge_conversations(42, 7);
@@ -115,6 +116,7 @@ final class purge_conversations_test extends \advanced_testcase {
      */
     public function test_a_whole_course_names_no_person(): void {
         $fake = new fake_ai_client();
+        $fake->enqueue(['deleted' => true, 'deleted_sessions' => 0, 'deleted_messages' => 0]);
         $api = new tutoria_api($fake);
 
         $api->purge_conversations(null, 7);
@@ -141,12 +143,87 @@ final class purge_conversations_test extends \advanced_testcase {
     }
 
     /**
-     * API-CTR-005: an empty response body is not a count.
+     * DTT-PRIV-006: an empty response body is not a confirmed deletion.
      */
-    public function test_a_response_without_a_count_reports_nothing_deleted(): void {
+    public function test_a_response_without_a_confirmation_is_not_a_deletion(): void {
         $this->fake_remote_api([]);
 
-        $this->assertSame(0, session_store::purge_remote_conversations(42, null));
+        $this->assertNull(session_store::purge_remote_conversations(42, null));
+        $this->assertDebuggingCalled();
+        $this->assertSame([['remotesessionid' => null, 'userid' => 42, 'courseid' => null]], pending_deletion::pending());
+    }
+
+    /**
+     * DTT-PRIV-006: any "success" answer is not enough; the service must say the deletion was done.
+     *
+     * @dataProvider unconfirmed_responses
+     * @param array $response What the service answered.
+     */
+    public function test_an_answer_that_does_not_confirm_the_deletion_is_retried(array $response): void {
+        $this->fake_remote_api($response);
+
+        $this->assertNull(session_store::purge_remote_conversations(42, 7));
+        $this->assertDebuggingCalled();
+        $this->assertSame([['remotesessionid' => null, 'userid' => 42, 'courseid' => 7]], pending_deletion::pending());
+    }
+
+    /**
+     * Answers that must not count as a completed deletion.
+     *
+     * @return array
+     */
+    public static function unconfirmed_responses(): array {
+        return [
+            'plain ok' => [['status' => 'ok']],
+            'deleted false' => [['deleted' => false, 'deleted_sessions' => 0, 'deleted_messages' => 0]],
+            'deleted as text' => [['deleted' => 'yes', 'deleted_sessions' => 1, 'deleted_messages' => 1]],
+            'no session count' => [['deleted' => true, 'deleted_messages' => 3]],
+            'no message count' => [['deleted' => true, 'deleted_sessions' => 3]],
+            'negative count' => [['deleted' => true, 'deleted_sessions' => -1, 'deleted_messages' => 0]],
+            'count as text' => [['deleted' => true, 'deleted_sessions' => 'many', 'deleted_messages' => 0]],
+        ];
+    }
+
+    /**
+     * DTT-PRIV-006: a confirmed deletion leaves a record of its result, without naming the person.
+     */
+    public function test_a_confirmed_deletion_leaves_a_receipt(): void {
+        $course = $this->getDataGenerator()->create_course();
+        $this->fake_remote_api(['deleted' => true, 'deleted_sessions' => 2, 'deleted_messages' => 11]);
+
+        $sink = $this->redirectEvents();
+        session_store::purge_remote_conversations(42, (int)$course->id);
+        $events = $sink->get_events();
+        $sink->close();
+
+        $this->assertCount(1, $events);
+        $event = reset($events);
+        $this->assertInstanceOf(\local_dttutor\event\conversations_purged::class, $event);
+        $this->assertEquals(\context_course::instance($course->id)->id, $event->contextid);
+        $this->assertSame(
+            ['scope' => 'user_in_course', 'deleted_sessions' => 2, 'deleted_messages' => 11],
+            $event->other
+        );
+        $this->assertEmpty($event->relateduserid);
+        $this->assertStringNotContainsString('42', $event->get_description());
+    }
+
+    /**
+     * DTT-PRIV-006: an answer that confirms nothing leaves no receipt.
+     */
+    public function test_an_unconfirmed_deletion_leaves_no_receipt(): void {
+        $this->fake_remote_api(['status' => 'ok']);
+
+        $sink = $this->redirectEvents();
+        session_store::purge_remote_conversations(42, null);
+        $this->assertDebuggingCalled();
+        $events = array_filter(
+            $sink->get_events(),
+            static fn($e) => $e instanceof \local_dttutor\event\conversations_purged
+        );
+        $sink->close();
+
+        $this->assertSame([], $events);
     }
 
     /**
