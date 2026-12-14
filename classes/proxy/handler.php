@@ -309,6 +309,34 @@ class handler {
     }
 
     /**
+     * Tell the user about a 429 of the request limit of the AI service.
+     *
+     * @param  string $buffer Raw response body.
+     * @return array|null     A notice, or null when the body is not a request limit refusal.
+     */
+    private static function classify_request_limit(string $buffer): ?array {
+        $body = json_decode($buffer, true);
+        $detail = is_array($body) ? (string)($body['detail'] ?? '') : '';
+
+        if ($detail === 'request_limit_exceeded') {
+            $resetat = (int)($body['reset_at'] ?? 0);
+            $retryat = '';
+            if ($resetat > 0) {
+                $retryat = userdate($resetat, get_string('strftimedatetime', 'langconfig'));
+            }
+            \local_dttutor_log('AI_API_RATE_LIMITED', ['reset_at' => $resetat], true);
+            return ['type' => 'notice', 'message' => get_string('error_ratelimit_exceeded', 'local_dttutor', $retryat)];
+        }
+
+        if ($detail === 'request_in_progress') {
+            \local_dttutor_log('AI_API_REQUEST_IN_PROGRESS', [], true);
+            return ['type' => 'notice', 'message' => get_string('error_request_in_progress', 'local_dttutor')];
+        }
+
+        return null;
+    }
+
+    /**
      * Turn the raw outcome of the chat completion request into the handler response.
      *
      * Logs the same metadata-only events as before the extraction: AI_API_RATE_LIMITED,
@@ -344,6 +372,13 @@ class handler {
                     'error' => get_string(self::REFUSALS[$detail], 'local_dttutor'),
                     'code' => $detail,
                 ];
+            }
+        }
+
+        if ($httpcode === 429) {
+            $refusal = self::classify_request_limit($buffer);
+            if ($refusal !== null) {
+                return $refusal;
             }
         }
 

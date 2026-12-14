@@ -113,4 +113,75 @@ final class handler_failures_test extends \advanced_testcase {
 
         $this->assertSame('ai_api_error', $this->user_facing_text($classified));
     }
+
+    /**
+     * A 429 from the request limit of the service is told to the user with the time to try again.
+     */
+    public function test_a_request_limit_refusal_is_told_with_the_retry_time(): void {
+        $resetat = time() + 3600;
+        $body = json_encode(['detail' => 'request_limit_exceeded', 'reset_at' => $resetat]);
+
+        $classified = handler::classify_response(429, 0, $body);
+
+        $retryat = userdate($resetat, get_string('strftimedatetime', 'langconfig'));
+        $this->assertSame([
+            'type' => 'notice',
+            'message' => get_string('error_ratelimit_exceeded', 'local_dttutor', $retryat),
+        ], $classified);
+        $this->assertDebuggingCalled('[local_dttutor] AI_API_RATE_LIMITED {"reset_at":' . $resetat . '}');
+    }
+
+    /**
+     * A 429 without a reset time still tells the user it is a limit, with an empty time.
+     */
+    public function test_a_request_limit_refusal_without_reset_time_is_still_a_notice(): void {
+        $classified = handler::classify_response(429, 0, json_encode(['detail' => 'request_limit_exceeded']));
+
+        $this->assertSame('notice', $classified['type']);
+        $this->assertSame(get_string('error_ratelimit_exceeded', 'local_dttutor', ''), $classified['message']);
+        $this->assertDebuggingCalled('[local_dttutor] AI_API_RATE_LIMITED {"reset_at":0}');
+    }
+
+    /**
+     * A 429 because a question is already in flight asks the user to wait for its answer.
+     */
+    public function test_a_request_in_progress_refusal_asks_the_user_to_wait(): void {
+        $body = json_encode(['detail' => 'request_in_progress', 'reset_at' => time() + 5]);
+
+        $classified = handler::classify_response(429, 0, $body);
+
+        $this->assertSame([
+            'type' => 'notice',
+            'message' => get_string('error_request_in_progress', 'local_dttutor'),
+        ], $classified);
+        $this->assertDebuggingCalled('[local_dttutor] AI_API_REQUEST_IN_PROGRESS []');
+    }
+
+    /**
+     * A 429 with another body, a body that is not JSON and a 503 stay a generic service error.
+     *
+     * @dataProvider unrecognised_refusals
+     * @param int $httpcode HTTP status.
+     * @param string $body Response body.
+     */
+    public function test_other_refusals_stay_a_generic_error(int $httpcode, string $body): void {
+        $classified = handler::classify_response($httpcode, 0, $body);
+
+        $this->assertSame(['type' => 'error', 'error' => 'ai_api_error'], $classified);
+        $this->assertDebuggingCalled();
+    }
+
+    /**
+     * Responses that are not a request limit refusal.
+     *
+     * @return array
+     */
+    public static function unrecognised_refusals(): array {
+        return [
+            '429 with another detail' => [429, '{"detail":"something_else"}'],
+            '429 with a body that is not JSON' => [429, 'Too Many Requests'],
+            '429 with an empty body' => [429, ''],
+            '503 from the counter' => [503, '{"detail":"request_limit_unavailable"}'],
+        ];
+    }
 }
