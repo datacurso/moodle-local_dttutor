@@ -107,6 +107,24 @@ final class conversation_gate_test extends \advanced_testcase {
     }
 
     /**
+     * A refusal because a request is already running is a limit refusal too, and says to wait for the answer.
+     */
+    public function test_request_in_progress_is_recognised_and_told_apart(): void {
+        $inprogress = new \moodle_exception('error_request_in_progress', 'aiprovider_datacurso');
+
+        $this->assertTrue(conversation_gate::is_limit_refusal($inprogress));
+        $this->assertSame(
+            get_string('error_request_in_progress', 'local_dttutor'),
+            conversation_gate::limit_message($inprogress)
+        );
+        $refusal = conversation_gate::admit(1, 1, null, null, $inprogress);
+        $this->resetDebugging();
+        $this->assertSame(429, $refusal['status']);
+        $this->assertSame('conversation_limit_exceeded', $refusal['body']['error']);
+        $this->assertSame(get_string('error_request_in_progress', 'local_dttutor'), $refusal['body']['message']);
+    }
+
+    /**
      * The message carries the moment to try again, or says "later" when the refusal does not carry it.
      */
     public function test_limit_message_carries_the_retry_time(): void {

@@ -167,7 +167,7 @@ class handler {
             'messages'       => $messages,
             'stream'         => true,
             'max_tokens'     => 16384,
-            'userid'         => (string)$userid,
+            'userid'         => \aiprovider_datacurso\local\outbound_privacy::pseudonymise_userid($userid),
             'site_id'        => $siteid,
             'stream_options' => ['include_usage' => true],
         ];
@@ -319,7 +319,8 @@ class handler {
         $detail = is_array($body) ? (string)($body['detail'] ?? '') : '';
 
         if ($detail === 'request_limit_exceeded') {
-            $resetat = (int)($body['reset_at'] ?? 0);
+            $rawresetat = $body['reset_at'] ?? 0;
+            $resetat = \aiprovider_datacurso\local\service_refusal::bounded_reset_at($rawresetat);
             $retryat = '';
             if ($resetat > 0) {
                 $retryat = userdate($resetat, get_string('strftimedatetime', 'langconfig'));
@@ -354,7 +355,8 @@ class handler {
             $detail = is_array($err) ? (string)($err['detail'] ?? '') : '';
 
             if ($detail === 'rate_limit_exceeded') {
-                $resetat = (int)($err['reset_at'] ?? 0);
+                $rawresetat = $err['reset_at'] ?? 0;
+                $resetat = \aiprovider_datacurso\local\service_refusal::bounded_reset_at($rawresetat);
                 $retryat = $resetat > 0
                     ? userdate($resetat, get_string('strftimedatetime', 'langconfig'))
                     : '';

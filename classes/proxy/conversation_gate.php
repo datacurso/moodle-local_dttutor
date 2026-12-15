@@ -81,13 +81,17 @@ class conversation_gate {
     }
 
     /**
-     * Whether an error is the AI Provider refusing a request because of the request limit.
+     * Whether an error is the AI Provider refusing a request because of the request limit, or because the user
+     * already has a request running.
      *
      * @param \Throwable $error Error thrown while contacting the service.
      * @return bool
      */
     public static function is_limit_refusal(\Throwable $error): bool {
-        return $error instanceof \moodle_exception && $error->errorcode === 'error_ratelimit_exceeded';
+        if (!($error instanceof \moodle_exception)) {
+            return false;
+        }
+        return $error->errorcode === 'error_ratelimit_exceeded' || $error->errorcode === 'error_request_in_progress';
     }
 
     /**
@@ -97,6 +101,9 @@ class conversation_gate {
      * @return string Message with the time to try again, in the language of the user.
      */
     public static function limit_message(\Throwable $error): string {
+        if ($error instanceof \moodle_exception && $error->errorcode === 'error_request_in_progress') {
+            return get_string('error_request_in_progress', 'local_dttutor');
+        }
         $resetat = property_exists($error, 'resetat') ? (int)$error->resetat : 0;
         if ($resetat <= 0) {
             return get_string('error_ratelimit_exceeded_later', 'local_dttutor');

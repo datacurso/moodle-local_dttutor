@@ -184,4 +184,54 @@ final class handler_failures_test extends \advanced_testcase {
             '503 from the counter' => [503, '{"detail":"request_limit_unavailable"}'],
         ];
     }
+
+    /**
+     * A reset time that is not within the next 24 hours is not shown to the user.
+     *
+     * @dataProvider hostile_reset_times_provider
+     * @param string $resetatjson JSON text of the reset_at value.
+     */
+    public function test_an_out_of_range_reset_time_is_not_shown(string $resetatjson): void {
+        $limit = '{"detail":"request_limit_exceeded","reset_at":' . $resetatjson . '}';
+        $old = '{"detail":"rate_limit_exceeded","reset_at":' . $resetatjson . '}';
+        $expected = get_string('error_ratelimit_exceeded', 'local_dttutor', '');
+
+        $fromlimit = handler::classify_response(429, 0, $limit);
+        $fromold = handler::classify_response(403, 0, $old);
+        $this->resetDebugging();
+
+        $this->assertSame($expected, $this->user_facing_text($fromlimit));
+        $this->assertSame($expected, $this->user_facing_text($fromold));
+    }
+
+    /**
+     * Reset times that must be discarded.
+     *
+     * @return array
+     */
+    public static function hostile_reset_times_provider(): array {
+        return [
+            'PHP_INT_MAX' => ['9223372036854775807'],
+            'float 1e30' => ['1e30'],
+            'eleven digits' => ['99999999999'],
+            'past' => ['1000000000'],
+            'text' => ['"tomorrow"'],
+        ];
+    }
+
+    /**
+     * A reset time within the next 24 hours is shown.
+     */
+    public function test_a_reset_time_inside_one_day_is_shown(): void {
+        $resetat = time() + 3600;
+        $body = json_encode(['detail' => 'request_limit_exceeded', 'reset_at' => $resetat]);
+
+        $classified = handler::classify_response(429, 0, $body);
+        $this->resetDebugging();
+
+        $this->assertStringContainsString(
+            userdate($resetat, get_string('strftimedatetime', 'langconfig')),
+            $this->user_facing_text($classified)
+        );
+    }
 }

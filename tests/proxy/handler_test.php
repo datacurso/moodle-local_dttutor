@@ -50,7 +50,9 @@ final class handler_test extends \advanced_testcase {
         $this->assertSame('gemini-2.5-flash', $payload['model']);
         $this->assertSame($messages, $payload['messages']);
         $this->assertTrue($payload['stream']);
-        $this->assertSame('42', $payload['userid']);
+        $this->assertSame(\aiprovider_datacurso\local\outbound_privacy::pseudonymise_userid(42), $payload['userid']);
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $payload['userid']);
+        $this->assertNotSame('42', $payload['userid']);
         $this->assertSame('fake-site', $payload['site_id']);
     }
 
