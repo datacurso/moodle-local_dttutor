@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The chat shows the notice of the request limit of the service**: a 429 `request_limit_exceeded` shows the time to try again and `request_in_progress` asks to wait for the previous answer, instead of the generic error. The time to try again is shown only when it is within the next 24 hours, and a conversation that cannot start because a request is still running is told apart from a limit reached. The user id sent with each message is now the pseudonym of the AI Provider, not the Moodle user id (`handler_failures_test`, `conversation_gate_test`, `handler_test`)
+
 ### Security
 
 - **The per-conversation message cap no longer fails open or resets on a cache purge**: the counter moved from the application cache to a database row (`config_plugins`, read and written directly) updated under a Moodle lock; when the lock or the row cannot be used the message is refused. Tests: `tests/proxy/conversation_gate_test.php`
