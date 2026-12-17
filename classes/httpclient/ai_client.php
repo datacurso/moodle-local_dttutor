@@ -61,6 +61,17 @@ interface ai_client {
     public function get_site_id(): string;
 
     /**
+     * Pseudonym that stands for a Moodle user in every request sent to the AI service.
+     *
+     * The real Moodle user id must never leave the site: calls that do not go through
+     * {@see request()} (the streamed chat answer) build their payload with this value.
+     *
+     * @param int $userid Moodle user id.
+     * @return string Opaque identifier, stable for the same user on this site.
+     */
+    public function pseudonymise_userid(int $userid): string;
+
+    /**
      * HTTP headers ("Name: value") that forward the rate limit configured for this plugin.
      *
      * The list is empty when no rate limit is configured for the plugin.

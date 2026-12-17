@@ -183,7 +183,7 @@ AI Tutor Chat processes personal data both inside Moodle and in the external Dat
 
 ### Sent to the Datacurso AI service
 
-Every request made through the Datacurso AI Provider carries the site URL, an anonymous site identifier, the user ID, the user's language and timezone. On top of that, the tutor sends:
+Every request made through the Datacurso AI Provider carries the site URL, an anonymous site identifier, a pseudonym of the user (never the Moodle user ID, also not in the streamed answer request the tutor makes itself), the user's language and timezone. On top of that, the tutor sends:
 
 - the chat messages written by the user and the tutor's previous answers;
 - the course structure visible to that user (activities, sections, dates, maximum grades) and the URL of the page the message was sent from;
@@ -197,7 +197,7 @@ Nothing else from the client (for example the user's name or arbitrary page meta
 ### Export and deletion
 
 - **Privacy API export** returns, per course, the user's stored session handles with **the messages of each conversation**, read page by page from the Datacurso AI service, and the course configuration entries they edited. When the service cannot be reached the export still completes and says, for each conversation, that its messages could not be read and why, so it never looks complete when it is not.
-- **Privacy API deletion** (per user, per course, or for a set of users in a course) asks the Datacurso AI service to delete every conversation of that user and course, including the ones opened before the session handles began to be stored, and then deletes the stored session rows. The reference to the last editor of the course configuration is cleared; the course configuration itself is kept because it belongs to the course, not to a person. The cached course knowledge block of each user concerned is removed; a deletion for the whole course also removes the cached text of its documents.
+- **Privacy API deletion** (per user, per course, or for a set of users in a course) asks the Datacurso AI service to delete every conversation of that user and course, including the ones opened before the session handles began to be stored. The deletion only counts as done when the service answers that it was carried out and how many conversations and messages it removed; any other answer keeps it pending and retried, and a confirmed one leaves a log entry (event "Conversations deleted at the AI service") with the scope and the counts, without naming the person. Then it deletes the stored session rows. The reference to the last editor of the course configuration is cleared; the course configuration itself is kept because it belongs to the course, not to a person. The cached course knowledge block of each user concerned is removed; a deletion for the whole course also removes the cached text of its documents.
 - **Course deletion** removes the course configuration and the course's sessions (locally and remotely). Before the course is deleted, the cached text of its documents and the cached course knowledge blocks are removed as well.
 - **User deletion** removes the user's sessions (locally and remotely) and the cached course knowledge blocks.
 - **Retention**: the scheduled task *Delete conversations past the retention period* removes the conversations older than the configured number of days, here and in the AI service.
