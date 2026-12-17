@@ -125,6 +125,53 @@ final class conversation_gate_test extends \advanced_testcase {
     }
 
     /**
+     * Refusals of the provider whose message is written for the user: the license over its site limit, the request
+     * counter that could not decide and the signature that was not accepted.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function provider_message_refusals(): array {
+        return [
+            'license over its site limit' => ['request_site_limit_reached'],
+            'request counter unavailable' => ['request_limit_unavailable'],
+            'signature not accepted' => ['request_signature_invalid'],
+        ];
+    }
+
+    /**
+     * These refusals are limit refusals too, and the conversation is refused with the message of the provider.
+     *
+     * @dataProvider provider_message_refusals
+     * @param string $errorcode Error code the provider raises.
+     */
+    public function test_provider_message_refusals_are_recognised_and_show_the_provider_message(string $errorcode): void {
+        $refusal = new \moodle_exception($errorcode, 'aiprovider_datacurso');
+
+        $this->assertTrue(conversation_gate::is_limit_refusal($refusal));
+        $this->assertSame($refusal->getMessage(), conversation_gate::limit_message($refusal));
+        $admitted = conversation_gate::admit(1, 1, null, null, $refusal);
+        $this->resetDebugging();
+        $this->assertSame(429, $admitted['status']);
+        $this->assertSame('conversation_limit_exceeded', $admitted['body']['error']);
+        $this->assertSame($refusal->getMessage(), $admitted['body']['message']);
+    }
+
+    /**
+     * The provider raises the refusal of an unavailable counter under the code of its generic HTTP error.
+     */
+    public function test_counter_unavailable_is_recognised_by_its_class(): void {
+        if (!class_exists(\aiprovider_datacurso\local\request_limit_unavailable::class)) {
+            $this->markTestSkipped('aiprovider_datacurso is not installed.');
+        }
+        $refusal = new \aiprovider_datacurso\local\request_limit_unavailable('Counter is down');
+
+        $this->assertTrue(conversation_gate::is_limit_refusal($refusal));
+        $this->assertSame('Counter is down', conversation_gate::limit_message($refusal));
+        $generic = new \moodle_exception('httperror', 'aiprovider_datacurso', '', 503);
+        $this->assertFalse(conversation_gate::is_limit_refusal($generic));
+    }
+
+    /**
      * The message carries the moment to try again, or says "later" when the refusal does not carry it.
      */
     public function test_limit_message_carries_the_retry_time(): void {

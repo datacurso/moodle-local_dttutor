@@ -366,6 +366,37 @@ class handler {
     }
 
     /**
+     * Tell the user about the refusals of the request limit that the AI Provider words for the user.
+     *
+     * They are the license over its site limit (429), the request counter that could not decide (503) and the signature
+     * that was not accepted (401). The text is the one of the answer, or the string of the provider when the answer has
+     * none, so it is shown in the language of the user.
+     *
+     * @param  int    $httpcode HTTP status code.
+     * @param  string $buffer   Raw response body.
+     * @return array|null       A notice, or null when the answer is not one of these refusals.
+     */
+    private static function classify_provider_worded_refusal(int $httpcode, string $buffer): ?array {
+        $refusal = \aiprovider_datacurso\local\service_refusal::class;
+        $detail = json_decode($buffer, true)['detail'] ?? null;
+        $reason = null;
+        if ($httpcode === 429 && $detail === $refusal::REASON_SITE_LIMIT) {
+            $reason = $refusal::REASON_SITE_LIMIT;
+        } else if ($httpcode === 401 && $detail === $refusal::REASON_SIGNATURE) {
+            $reason = $refusal::REASON_SIGNATURE;
+        } else if ($httpcode === 503 && $refusal::is_limit_unavailable($buffer)) {
+            $reason = $refusal::REASON_UNAVAILABLE;
+        }
+        if ($reason === null) {
+            return null;
+        }
+
+        \local_dttutor_log('AI_API_REQUEST_REFUSED', ['reason' => $reason], true);
+        $message = $refusal::get_message($buffer, 0) ?? get_string($reason, 'aiprovider_datacurso');
+        return ['type' => 'notice', 'message' => $message];
+    }
+
+    /**
      * Turn the raw outcome of the chat completion request into the handler response.
      *
      * Logs the same metadata-only events as before the extraction: AI_API_RATE_LIMITED,
@@ -410,6 +441,11 @@ class handler {
             if ($refusal !== null) {
                 return $refusal;
             }
+        }
+
+        $refusal = self::classify_provider_worded_refusal($httpcode, $buffer);
+        if ($refusal !== null) {
+            return $refusal;
         }
 
         if ($httpcode !== 200 || empty($buffer)) {

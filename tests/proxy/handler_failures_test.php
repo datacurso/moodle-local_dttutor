@@ -158,6 +158,57 @@ final class handler_failures_test extends \advanced_testcase {
     }
 
     /**
+     * Answers of the request limit of the service that the Provider words for the user.
+     *
+     * @return array<string, array{0: int, 1: string, 2: string}>
+     */
+    public static function provider_worded_refusals(): array {
+        return [
+            'license over its site limit' => [429, 'request_site_limit_reached', 'request_site_limit_reached'],
+            'request counter unavailable' => [503, 'request_limit_unavailable', 'request_limit_unavailable'],
+            'counter unavailable of the course service' => [503, 'Request limit unavailable', 'request_limit_unavailable'],
+            'signature not accepted' => [401, 'request_signature_invalid', 'request_signature_invalid'],
+        ];
+    }
+
+    /**
+     * These refusals are told to the user with the message of the Provider, not as a generic service error.
+     *
+     * @dataProvider provider_worded_refusals
+     * @param int $httpcode HTTP status.
+     * @param string $detail Detail the service sends.
+     * @param string $providerstring String of the Provider with the message.
+     */
+    public function test_a_provider_worded_refusal_is_told_with_the_provider_message(
+        int $httpcode,
+        string $detail,
+        string $providerstring
+    ): void {
+        $classified = handler::classify_response($httpcode, 0, json_encode(['detail' => $detail]));
+
+        $this->assertSame([
+            'type' => 'notice',
+            'message' => get_string($providerstring, 'aiprovider_datacurso'),
+        ], $classified);
+        $this->assertDebuggingCalled();
+    }
+
+    /**
+     * The text the service sends in its answer is shown when it is the one the Provider words.
+     */
+    public function test_a_provider_worded_refusal_shows_the_message_of_the_answer(): void {
+        $body = json_encode([
+            'detail' => 'request_site_limit_reached',
+            'message' => ['string_id' => 'request_site_limit_reached', 'string' => 'Site limit'],
+        ]);
+
+        $classified = handler::classify_response(429, 0, $body);
+        $this->resetDebugging();
+
+        $this->assertSame(get_string('request_site_limit_reached', 'aiprovider_datacurso'), $classified['message']);
+    }
+
+    /**
      * A 429 with another body, a body that is not JSON and a 503 stay a generic service error.
      *
      * @dataProvider unrecognised_refusals
@@ -181,7 +232,8 @@ final class handler_failures_test extends \advanced_testcase {
             '429 with another detail' => [429, '{"detail":"something_else"}'],
             '429 with a body that is not JSON' => [429, 'Too Many Requests'],
             '429 with an empty body' => [429, ''],
-            '503 from the counter' => [503, '{"detail":"request_limit_unavailable"}'],
+            '503 of a gateway' => [503, '{"detail":"upstream_failed"}'],
+            '401 with another detail' => [401, '{"detail":"invalid_token"}'],
         ];
     }
 

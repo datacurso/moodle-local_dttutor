@@ -61,6 +61,13 @@ class conversation_gate {
     /** @var string[] Error codes this gate raises itself; any other failure means the counter is unavailable. */
     private const OWN_ERRORS = ['error_conversation_message_limit', 'error_conversation_counter_unavailable'];
 
+    /** @var string[] Error codes of the AI Provider whose message is written for the user and is shown as it comes. */
+    private const PROVIDER_MESSAGE_ERRORCODES = [
+        'request_site_limit_reached',
+        'request_limit_unavailable',
+        'request_signature_invalid',
+    ];
+
     /** @var int Seconds a message waits for the lock of its conversation. */
     private const LOCK_TIMEOUT = 5;
 
@@ -81,8 +88,9 @@ class conversation_gate {
     }
 
     /**
-     * Whether an error is the AI Provider refusing a request because of the request limit, or because the user
-     * already has a request running.
+     * Whether an error is the AI Provider refusing a request because of the request limit, because the user
+     * already has a request running, or for one of the other refusals it words for the user (license over its site
+     * limit, request counter unavailable, signature not accepted).
      *
      * @param \Throwable $error Error thrown while contacting the service.
      * @return bool
@@ -91,7 +99,23 @@ class conversation_gate {
         if (!($error instanceof \moodle_exception)) {
             return false;
         }
-        return $error->errorcode === 'error_ratelimit_exceeded' || $error->errorcode === 'error_request_in_progress';
+        return $error->errorcode === 'error_ratelimit_exceeded'
+            || $error->errorcode === 'error_request_in_progress'
+            || self::is_provider_message_refusal($error);
+    }
+
+    /**
+     * Whether an error is a refusal whose message the AI Provider writes for the user.
+     *
+     * The provider raises the refusal of an unavailable counter under the code of its generic HTTP error, so it is
+     * told apart by its class.
+     *
+     * @param \moodle_exception $error The error.
+     * @return bool
+     */
+    private static function is_provider_message_refusal(\moodle_exception $error): bool {
+        return in_array($error->errorcode, self::PROVIDER_MESSAGE_ERRORCODES, true)
+            || $error instanceof \aiprovider_datacurso\local\request_limit_unavailable;
     }
 
     /**
@@ -103,6 +127,10 @@ class conversation_gate {
     public static function limit_message(\Throwable $error): string {
         if ($error instanceof \moodle_exception && $error->errorcode === 'error_request_in_progress') {
             return get_string('error_request_in_progress', 'local_dttutor');
+        }
+        if ($error instanceof \moodle_exception && self::is_provider_message_refusal($error)) {
+            // The provider words these in the language of the user.
+            return $error->getMessage();
         }
         $resetat = property_exists($error, 'resetat') ? (int)$error->resetat : 0;
         if ($resetat <= 0) {

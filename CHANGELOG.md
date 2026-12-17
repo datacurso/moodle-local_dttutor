@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The chat shows the message of the AI Provider for the other refusals of the request limit**: a license over its site limit (429 `request_site_limit_reached`), a request counter that could not decide (503 `request_limit_unavailable`) and a signature that was not accepted (401 `request_signature_invalid`) are told to the user with the message of the Provider, in the language of the user, instead of the generic error; a conversation that cannot start for one of these reasons is refused with the same message (`handler_failures_test`, `conversation_gate_test`)
 - **The streaming message is signed**: the request of the chat is now signed by the AI Provider (token over the exact bytes of the body, `X-Request-Id`, identity of this plugin), so the service no longer answers 401 `request_signature_invalid` (`handler_test`)
 - **The chat shows the notice of the request limit of the service**: a 429 `request_limit_exceeded` shows the time to try again and `request_in_progress` asks to wait for the previous answer, instead of the generic error. The time to try again is shown only when it is within the next 24 hours, and a conversation that cannot start because a request is still running is told apart from a limit reached. The user id sent with each message is now the pseudonym of the AI Provider, not the Moodle user id (`handler_failures_test`, `conversation_gate_test`, `handler_test`)
 
