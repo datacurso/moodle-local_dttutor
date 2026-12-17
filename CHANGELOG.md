@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The streaming message is signed**: the request of the chat is now signed by the AI Provider (token over the exact bytes of the body, `X-Request-Id`, identity of this plugin), so the service no longer answers 401 `request_signature_invalid` (`handler_test`)
 - **The chat shows the notice of the request limit of the service**: a 429 `request_limit_exceeded` shows the time to try again and `request_in_progress` asks to wait for the previous answer, instead of the generic error. The time to try again is shown only when it is within the next 24 hours, and a conversation that cannot start because a request is still running is told apart from a limit reached. The user id sent with each message is now the pseudonym of the AI Provider, not the Moodle user id (`handler_failures_test`, `conversation_gate_test`, `handler_test`)
 
 ### Security

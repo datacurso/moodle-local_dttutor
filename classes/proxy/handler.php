@@ -196,7 +196,8 @@ class handler {
 
         \local_dttutor_log('AI_API_REQUEST', self::summarize_request_for_log($model, $messages));
 
-        $headers = self::build_request_headers($client);
+        $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
+        $headers = self::build_signed_headers($client, $apiurl, $body, (string)$payload['userid']);
 
         $buffer = '';
         $pending = '';
@@ -205,7 +206,7 @@ class handler {
         $ch = curl_init($apiurl);
         curl_setopt_array($ch, [
             CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            CURLOPT_POSTFIELDS     => $body,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_RETURNTRANSFER => false,
             CURLOPT_TIMEOUT        => 180,
@@ -306,6 +307,33 @@ class handler {
         }
 
         return $headers;
+    }
+
+    /**
+     * Headers of the streaming request, signed by the provider like any other request of its services.
+     *
+     * The token covers the exact bytes of the body that is sent, the path of the URL and this plugin as component; the
+     * request id is always sent, and the plugin identity headers agree with the token.
+     *
+     * @param  ai_client $client  AI client port.
+     * @param  string    $url     Full URL that is called.
+     * @param  string    $body    Exact bytes of the body that is sent.
+     * @param  string    $sub     The user as it travels in the body (the pseudonym).
+     * @return string[]           Header lines.
+     */
+    public static function build_signed_headers(ai_client $client, string $url, string $body, string $sub): array {
+        return array_merge(
+            self::build_request_headers($client),
+            \aiprovider_datacurso\local\request_signer::header_lines(
+                $client->get_license_key(),
+                'local_dttutor',
+                'POST',
+                $url,
+                $body,
+                $sub,
+                $client->get_rate_limit_headers()
+            )
+        );
     }
 
     /**

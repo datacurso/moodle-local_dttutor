@@ -142,6 +142,51 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * The streaming request is signed like any other request of the provider: token over the exact bytes of the body,
+     * request id, and the identity of this plugin.
+     */
+    public function test_the_streaming_request_is_signed_over_its_exact_body(): void {
+        $this->resetAfterTest();
+        $secret = 'a3f1c0de5b7a49e8b2d64f10c9e87a5d3b6c1f204e8d97ab5c3e1f0a2d4b6c8e';
+        set_config('config_signing_secret', $secret, 'aiprovider_datacurso');
+        $client = new fake_ai_client();
+        $client->set_rate_limit_headers(['X-RateLimit-Enable: 1', 'X-RateLimit-Limit: 20', 'X-RateLimit-WindowSeconds: 3600']);
+        $payload = handler::build_payload('m', [['role' => 'user', 'content' => 'héllo']], 42, 'fake-site');
+        $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
+
+        $headers = handler::build_signed_headers($client, 'https://ai.example.test/api/provider/chat/completions', $body, $payload['userid']);
+
+        $byname = [];
+        foreach ($headers as $line) {
+            [$name, $value] = explode(': ', $line, 2);
+            $byname[$name] = $value;
+        }
+        $claims = (array) \Firebase\JWT\JWT::decode($byname['X-Datacurso-Token'], new \Firebase\JWT\Key($secret, 'HS256'));
+        $this->assertSame('local_dttutor', $claims['cmp']);
+        $this->assertSame('local_dttutor', $byname['X-Plugin-Name']);
+        $this->assertSame('local_dttutor', $byname['X-Service-Id']);
+        $this->assertSame('/api/provider/chat/completions', $claims['p']);
+        $this->assertSame(hash('sha256', $body), $claims['bh']);
+        $this->assertSame($payload['userid'], $claims['sub']);
+        $this->assertSame(hash('sha256', '1|20|3600|'), $claims['rl']);
+        $this->assertSame($claims['jti'], $byname['X-Request-Id']);
+        $this->assertSame('fake-license', $byname['License-Key']);
+    }
+
+    /**
+     * Without a signing secret the request id is still sent.
+     */
+    public function test_the_streaming_request_always_sends_a_request_id(): void {
+        $this->resetAfterTest();
+        unset_config('config_signing_secret', 'aiprovider_datacurso');
+
+        $headers = handler::build_signed_headers(new fake_ai_client(), 'https://ai.example.test/x', '{}', '');
+
+        $this->assertNotEmpty(preg_grep('/^X-Request-Id: [0-9a-f]{32}$/', $headers));
+        $this->assertEmpty(preg_grep('/^X-Datacurso-Token:/', $headers));
+    }
+
+    /**
      * MDL-UNIT-006: classifying the answer of the AI service.
      */
     public function test_rate_limited_response_becomes_a_notice_with_the_retry_time(): void {
