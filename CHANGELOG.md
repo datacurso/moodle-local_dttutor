@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [2.0.17] - 2026-12-18
+
+Request limit v2, privacy fixes and clearer messages when the AI usage limit is reached. The AI provider now words the refusals in plain language and tells the moment to try again as "today at 9:03 PM", "tomorrow at 8:00 AM" or "on Monday 21 December at 8:00 AM", in the time zone and language of the user, without the year.
+
+The limit messages of the tutor use the provider helper for the moment to try again (requires the provider 2026121800), and the message for a counter that cannot be checked uses the new wording.
+
 ### Privacy
 - **The real Moodle user id no longer leaves the site (DTT-PRIV-006)**: the streamed chat answer is requested through a connection of the tutor itself, outside the AI provider, and it carried the real user id as `userid`; opening a session sent the real id as `user_id` next to the pseudonym. Both now carry only the pseudonym of the AI provider (`ai_client::pseudonymise_userid()`, the same value the provider puts in every other request), and `user_id` is no longer sent. The service reads both fields as opaque text. The privacy declaration of `userid` now says it is a pseudonym. Tests: `tests/proxy/handler_test.php`, `tests/httpclient/tutoria_api_test.php`
 - **A deletion at the service is verified and leaves a receipt (DTT-PRIV-006)**: any successful answer to the purge of conversations counted as a completed deletion. It now needs `deleted: true` and the number of conversations and messages removed; otherwise the deletion stays pending and is retried. A confirmed deletion records the event `\local_dttutor\event\conversations_purged` with the scope and the counts, without naming the person. Tests: `tests/purge_conversations_test.php`
