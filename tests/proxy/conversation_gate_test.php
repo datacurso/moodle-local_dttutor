@@ -378,6 +378,42 @@ final class conversation_gate_test extends \advanced_testcase {
     }
 
     /**
+     * Purging the stored sessions, as a privacy request or the retention task does, forgets their counters.
+     */
+    public function test_purging_sessions_forgets_their_messages(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $course = $this->getDataGenerator()->create_course();
+        $this->start((int)$user->id, (int)$course->id, null, 'purged');
+        $this->start((int)$user->id + 1, (int)$course->id, null, 'kept');
+        conversation_gate::admit((int)$user->id, (int)$course->id, null, 'purged', null);
+        conversation_gate::admit((int)$user->id + 1, (int)$course->id, null, 'kept', null);
+
+        session_store::purge('userid = :userid', ['userid' => (int)$user->id], false);
+
+        $this->assertSame(0, conversation_gate::messages_taken('purged'));
+        $this->assertSame(1, conversation_gate::messages_taken('kept'));
+    }
+
+    /**
+     * Replacing the handle of a conversation forgets the counter of the one it replaced.
+     */
+    public function test_replacing_the_session_forgets_the_old_messages(): void {
+        $this->resetAfterTest();
+        $user = $this->getDataGenerator()->create_user();
+        $course = $this->getDataGenerator()->create_course();
+        $this->start((int)$user->id, (int)$course->id, null, 'old');
+        conversation_gate::admit((int)$user->id, (int)$course->id, null, 'old', null);
+        $this->assertSame(1, conversation_gate::messages_taken('old'));
+
+        session_store::upsert((int)$user->id, (int)$course->id, null, 'new');
+        $this->assertSame(0, conversation_gate::messages_taken('old'));
+
+        session_store::upsert((int)$user->id, (int)$course->id, null, 'new');
+        $this->assertSame('new', session_store::get_remote_session_id((int)$user->id, (int)$course->id, null));
+    }
+
+    /**
      * The counter lives in the database: purging every cache does not give the conversation new messages.
      */
     public function test_cap_survives_a_cache_purge(): void {
