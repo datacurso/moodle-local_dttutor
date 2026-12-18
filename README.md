@@ -206,18 +206,16 @@ The local deletion always completes, so a privacy request never waits on a third
 
 ### Usage limits
 
-The tutor sets no quota of its own. As with the AI providers of Moodle core (OpenAI and Azure AI offer an optional site-wide and per-user rate limit, disabled by default), the limit is set in the AI provider, and the administrator of each site decides whether to enable it and with which values, according to the number of users, the expected use and the credits available.
+The tutor counts **conversations**, not messages. The Datacurso AI Provider limits how many conversations a user may start (the start of a conversation is the request `/chat/start/v2`); reading, answering and persisting messages do not consume it. The limit is **enabled by default** with a documented value of **10 conversations per user per day**, so a site that configured nothing is protected and nothing errors. The administrator can change the value, or turn it off explicitly, in the AI provider (*Site administration > Reports > General report Datacurso AI > Configuration*).
 
-The Datacurso AI Provider holds the limit of every plugin of the suite in *Site administration > Reports > General report Datacurso AI > Configuration* (also linked from the settings of the provider). For **Tutor AI** the administrator can set:
+A conversation start refused by the limit is shown in the chat with the time the user may try again; no answer is requested.
 
-| Setting | Meaning |
-|---|---|
-| Enable rate limit | Whether the per-user limit applies to the tutor. |
-| Credit limit per window | Credits one user may consume within the window. `0` for unlimited. |
-| Time window | Length of the window the credits are counted in. |
-| Credits per action | Estimated credits one question costs. A question is refused upfront when fewer credits remain in the window. |
+The answers do not pass through the provider, so the tutor closes that path itself, on the server:
 
-The tutor sends this limit with every question, and the Datacurso AI service enforces it on the consumption of each user, outside Moodle, so it holds across sessions and web servers. A question over the limit is refused, and the chat tells the user when they may ask again. **Enabling this limit is the control recommended for every site that offers the tutor to its users.**
+| Rule | Detail |
+| --- | --- |
+| Answers only in a started conversation | A question is answered only in the conversation Moodle stored for that user, course and module when its start was accepted. The browser never names the conversation. If the start was refused or failed, the question is not sent to the service. |
+| Messages per conversation | Each conversation accepts **30 messages** by default (setting *Messages per conversation*; `0` turns it off). A user who reaches it starts a new conversation, which counts against the limit above. With the defaults one user obtains at most 300 answers a day. |
 
 Independently of that limit, each user may have only **one question in flight per course**. While an answer is on its way, a second question of the same user in the same course (from another tab or device, or sent directly to the chat proxy) is refused with HTTP 429 before any service is contacted, and the chat tells the user to wait for the answer. Other users, and the same user in other courses, are not affected. The lock uses the Moodle lock API (`\core\lock\lock_config`), so it holds across web servers that share the database.
 

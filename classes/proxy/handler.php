@@ -202,7 +202,8 @@ class handler {
 
         \local_dttutor_log('AI_API_REQUEST', self::summarize_request_for_log($model, $messages));
 
-        $headers = self::build_request_headers($client);
+        $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
+        $headers = self::build_signed_headers($client, $apiurl, $body, (string)$payload['userid']);
 
         $buffer = '';
         $pending = '';
@@ -211,7 +212,7 @@ class handler {
         $ch = curl_init($apiurl);
         curl_setopt_array($ch, [
             CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            CURLOPT_POSTFIELDS     => $body,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_RETURNTRANSFER => false,
             CURLOPT_TIMEOUT        => 180,
@@ -315,6 +316,93 @@ class handler {
     }
 
     /**
+     * Headers of the streaming request, signed by the provider like any other request of its services.
+     *
+     * The token covers the exact bytes of the body that is sent, the path of the URL and this plugin as component; the
+     * request id is always sent, and the plugin identity headers agree with the token.
+     *
+     * @param  ai_client $client  AI client port.
+     * @param  string    $url     Full URL that is called.
+     * @param  string    $body    Exact bytes of the body that is sent.
+     * @param  string    $sub     The user as it travels in the body (the pseudonym).
+     * @return string[]           Header lines.
+     */
+    public static function build_signed_headers(ai_client $client, string $url, string $body, string $sub): array {
+        return array_merge(
+            self::build_request_headers($client),
+            \aiprovider_datacurso\local\request_signer::header_lines(
+                $client->get_license_key(),
+                'local_dttutor',
+                'POST',
+                $url,
+                $body,
+                $sub,
+                $client->get_rate_limit_headers()
+            )
+        );
+    }
+
+    /**
+     * Tell the user about a 429 of the request limit of the AI service.
+     *
+     * @param  string $buffer Raw response body.
+     * @return array|null     A notice, or null when the body is not a request limit refusal.
+     */
+    private static function classify_request_limit(string $buffer): ?array {
+        $body = json_decode($buffer, true);
+        $detail = is_array($body) ? (string)($body['detail'] ?? '') : '';
+
+        if ($detail === 'request_limit_exceeded') {
+            $rawresetat = $body['reset_at'] ?? 0;
+            $resetat = \aiprovider_datacurso\local\service_refusal::bounded_reset_at($rawresetat);
+            $retryat = '';
+            if ($resetat > 0) {
+                $retryat = userdate($resetat, get_string('strftimedatetime', 'langconfig'));
+            }
+            \local_dttutor_log('AI_API_RATE_LIMITED', ['reset_at' => $resetat], true);
+            return ['type' => 'notice', 'message' => get_string('error_ratelimit_exceeded', 'local_dttutor', $retryat)];
+        }
+
+        if ($detail === 'request_in_progress') {
+            \local_dttutor_log('AI_API_REQUEST_IN_PROGRESS', [], true);
+            return ['type' => 'notice', 'message' => get_string('error_request_in_progress', 'local_dttutor')];
+        }
+
+        return null;
+    }
+
+    /**
+     * Tell the user about the refusals of the request limit that the AI Provider words for the user.
+     *
+     * They are the license over its site limit (429), the request counter that could not decide (503) and the signature
+     * that was not accepted (401). The text is the one of the answer, or the string of the provider when the answer has
+     * none, so it is shown in the language of the user.
+     *
+     * @param  int    $httpcode HTTP status code.
+     * @param  string $buffer   Raw response body.
+     * @return array|null       A notice, or null when the answer is not one of these refusals.
+     */
+    private static function classify_provider_worded_refusal(int $httpcode, string $buffer): ?array {
+        $refusal = \aiprovider_datacurso\local\service_refusal::class;
+        $detail = json_decode($buffer, true)['detail'] ?? null;
+        $reason = null;
+        if ($httpcode === 429 && $detail === $refusal::REASON_SITE_LIMIT) {
+            $reason = $refusal::REASON_SITE_LIMIT;
+        } else if ($httpcode === 401 && $detail === $refusal::REASON_SIGNATURE) {
+            $reason = $refusal::REASON_SIGNATURE;
+        } else if ($httpcode === 503 && $refusal::is_limit_unavailable($buffer)) {
+            $reason = $refusal::REASON_UNAVAILABLE;
+        }
+        if ($reason === null) {
+            return null;
+        }
+
+        \local_dttutor_log('AI_API_REQUEST_REFUSED', ['reason' => $reason], true);
+        $message = $refusal::get_message($buffer, 0) ?? get_string($reason, 'aiprovider_datacurso');
+        return ['type' => 'notice', 'message' => $message];
+    }
+
+    /**
      * Turn the raw outcome of the chat completion request into the handler response.
      *
      * Logs the same metadata-only events as before the extraction: AI_API_RATE_LIMITED,
@@ -332,7 +420,8 @@ class handler {
             $detail = is_array($err) ? (string)($err['detail'] ?? '') : '';
 
             if ($detail === 'rate_limit_exceeded') {
-                $resetat = (int)($err['reset_at'] ?? 0);
+                $rawresetat = $err['reset_at'] ?? 0;
+                $resetat = \aiprovider_datacurso\local\service_refusal::bounded_reset_at($rawresetat);
                 $retryat = $resetat > 0
                     ? userdate($resetat, get_string('strftimedatetime', 'langconfig'))
                     : '';
@@ -351,6 +440,18 @@ class handler {
                     'code' => $detail,
                 ];
             }
+        }
+
+        if ($httpcode === 429) {
+            $refusal = self::classify_request_limit($buffer);
+            if ($refusal !== null) {
+                return $refusal;
+            }
+        }
+
+        $refusal = self::classify_provider_worded_refusal($httpcode, $buffer);
+        if ($refusal !== null) {
+            return $refusal;
         }
 
         if ($httpcode !== 200 || empty($buffer)) {

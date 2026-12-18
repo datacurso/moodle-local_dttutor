@@ -165,6 +165,18 @@ if ($hassiteconfig) {
         )
     );
 
+    // Messages one conversation accepts: the answers do not pass through the provider, which counts
+    // only the start of a conversation, so each conversation is bounded here (DTT-SEC-006-R1).
+    $settings->add(
+        new admin_setting_configtext(
+            'local_dttutor/maxconversationmessages',
+            get_string('maxconversationmessages_setting', 'local_dttutor'),
+            get_string('maxconversationmessages_setting_desc', 'local_dttutor'),
+            \local_dttutor\proxy\conversation_gate::DEFAULT_MAX_MESSAGES,
+            PARAM_INT
+        )
+    );
+
     // Send the student's own grades to the AI service (opt-in, data minimisation).
     $settings->add(
         new admin_setting_configcheckbox(

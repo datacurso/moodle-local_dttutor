@@ -35,6 +35,7 @@ require_once(__DIR__ . '/lib.php');
 
 use local_dttutor\httpclient\tutoria_api;
 use local_dttutor\proxy\context_preloader;
+use local_dttutor\proxy\conversation_gate;
 use local_dttutor\proxy\handler;
 use local_dttutor\proxy\inflight_lock;
 use local_dttutor\proxy\request_guard;
@@ -140,7 +141,6 @@ $role = \local_dttutor_get_user_role();
 
 // Redis persistence: start session + save user message.
 // Must happen BEFORE system message is prepended to $messages.
-$sessionid   = null;
 $tutoriaapi  = null;
 $usermessage = '';
 for ($i = count($messages) - 1; $i >= 0; $i--) {
@@ -154,6 +154,8 @@ for ($i = count($messages) - 1; $i >= 0; $i--) {
 // share that belongs to the model. See SYS-E2E-005 of the definition document.
 $timing = new \local_dttutor\local\response_time();
 
+$sessionid = null;
+$startfailure = null;
 try {
     $tutoriaapi = new tutoria_api();
 
@@ -171,16 +173,32 @@ try {
         }
     }
 
+    // The start of a conversation is the one request the AI Provider counts against the limit.
     $session = $resetsession ?
         $tutoriaapi->reset_session_v2($courseid, $USER->id, $cmid) :
         $tutoriaapi->start_session_v2($courseid, $USER->id, $cmid);
-    $sessionid = $session['session_id'] ?? null;
+    $sessionid = isset($session['session_id']) ? (string)$session['session_id'] : null;
+} catch (\Throwable $e) {
+    $startfailure = $e;
+}
 
-    if ($sessionid && $resetsession) {
+// The answer does not go through the AI Provider, which counts only the start of the conversation
+// (DTT-SEC-006-R1). It is therefore requested only in a conversation this user started through that
+// counted path, and only while the conversation has messages left. A start refused by the limit
+// ends here with the message and the time to try again; nothing is asked of the service.
+$refusal = conversation_gate::admit((int)$USER->id, $courseid, $cmid, $sessionid, $startfailure);
+if ($refusal !== null) {
+    http_response_code($refusal['status']);
+    header('Content-Type: application/json');
+    die(json_encode($refusal['body']));
+}
+
+try {
+    if ($resetsession) {
         foreach (tutoria_api::replayable_messages($messages, $knownanswers) as $message) {
             $tutoriaapi->append_message($sessionid, $message['role'], trim($message['content']));
         }
-    } else if ($sessionid && $usermessage !== '') {
+    } else if ($usermessage !== '') {
         $tutoriaapi->append_message($sessionid, 'user', $usermessage);
     }
 } catch (\Throwable $e) {
