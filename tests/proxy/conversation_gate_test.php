@@ -179,10 +179,56 @@ final class conversation_gate_test extends \advanced_testcase {
         $resetat = time() + 3600;
 
         $message = conversation_gate::limit_message($this->limit_refusal($resetat));
-        $this->assertStringContainsString(userdate($resetat, get_string('strftimedatetime', 'langconfig')), $message);
+        $this->assertStringContainsString(\aiprovider_datacurso\local\reset_time::format($resetat), $message);
 
         $later = conversation_gate::limit_message(new \moodle_exception('error_ratelimit_exceeded', 'aiprovider_datacurso'));
         $this->assertSame(get_string('error_ratelimit_exceeded_later', 'local_dttutor'), $later);
+    }
+
+    /**
+     * The limit messages read as approved, in English and in Spanish with "usted", and take a relative moment.
+     */
+    public function test_limit_messages_read_as_approved(): void {
+        global $CFG;
+        $this->resetAfterTest();
+        // The test site has English only; the plugin ships its Spanish strings, so the language only has to exist.
+        $langdir = $CFG->dataroot . '/lang/es';
+        if (!is_dir($langdir)) {
+            mkdir($langdir, $CFG->directorypermissions, true);
+        }
+        file_put_contents(
+            $langdir . '/langconfig.php',
+            "<?php\n\$string['thislanguage'] = 'Espanol';\n\$string['thislanguageint'] = 'Spanish';\n"
+        );
+        $sm = get_string_manager();
+        $sm->reset_caches();
+
+        $this->assertSame(
+            'You have reached the AI usage limit. You can use it again tomorrow at 8:00 AM.',
+            $sm->get_string('error_ratelimit_exceeded', 'local_dttutor', 'tomorrow at 8:00 AM', 'en')
+        );
+        $this->assertSame(
+            'You have reached the AI usage limit. Please try again later.',
+            $sm->get_string('error_ratelimit_exceeded_later', 'local_dttutor', null, 'en')
+        );
+        $this->assertSame(
+            'Your AI usage limit could not be checked right now, so the request was not sent. '
+                . 'Please try again in a few minutes.',
+            $sm->get_string('error_conversation_counter_unavailable', 'local_dttutor', null, 'en')
+        );
+        $this->assertSame(
+            'No se pudo comprobar su límite de uso de IA en este momento, así que la solicitud no se envió. '
+                . 'Inténtelo de nuevo en unos minutos.',
+            $sm->get_string('error_conversation_counter_unavailable', 'local_dttutor', null, 'es')
+        );
+        $this->assertSame(
+            'Alcanzó el límite de uso de IA. Podrá volver a usarla mañana a las 8:00 a. m.',
+            $sm->get_string('error_ratelimit_exceeded', 'local_dttutor', 'mañana a las 8:00 a. m.', 'es')
+        );
+        $this->assertSame(
+            'Alcanzó el límite de uso de IA. Inténtelo de nuevo más tarde.',
+            $sm->get_string('error_ratelimit_exceeded_later', 'local_dttutor', null, 'es')
+        );
     }
 
     /**
@@ -200,7 +246,7 @@ final class conversation_gate_test extends \advanced_testcase {
         $this->assertSame(429, $refusal['status']);
         $this->assertSame('conversation_limit_exceeded', $refusal['body']['error']);
         $this->assertStringContainsString(
-            userdate($resetat, get_string('strftimedatetime', 'langconfig')),
+            \aiprovider_datacurso\local\reset_time::format($resetat),
             $refusal['body']['message']
         );
     }

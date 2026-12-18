@@ -133,13 +133,25 @@ class conversation_gate {
             return $error->getMessage();
         }
         $resetat = property_exists($error, 'resetat') ? (int)$error->resetat : 0;
+        return self::retry_message($resetat);
+    }
+
+    /**
+     * The limit message with the moment to try again, or the one that says "later" when there is none.
+     *
+     * The moment is worded by the AI provider, relative to now, in the language and time zone of the user.
+     *
+     * @param int $resetat Unix time the user may try again, 0 when unknown.
+     * @return string
+     */
+    public static function retry_message(int $resetat): string {
         if ($resetat <= 0) {
             return get_string('error_ratelimit_exceeded_later', 'local_dttutor');
         }
         return get_string(
             'error_ratelimit_exceeded',
             'local_dttutor',
-            userdate($resetat, get_string('strftimedatetime', 'langconfig'))
+            \aiprovider_datacurso\local\reset_time::format($resetat)
         );
     }
 

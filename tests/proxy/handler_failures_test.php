@@ -123,7 +123,7 @@ final class handler_failures_test extends \advanced_testcase {
 
         $classified = handler::classify_response(429, 0, $body);
 
-        $retryat = userdate($resetat, get_string('strftimedatetime', 'langconfig'));
+        $retryat = \aiprovider_datacurso\local\reset_time::format($resetat);
         $this->assertSame([
             'type' => 'notice',
             'message' => get_string('error_ratelimit_exceeded', 'local_dttutor', $retryat),
@@ -132,13 +132,13 @@ final class handler_failures_test extends \advanced_testcase {
     }
 
     /**
-     * A 429 without a reset time still tells the user it is a limit, with an empty time.
+     * A 429 without a reset time still tells the user it is a limit, without a time.
      */
     public function test_a_request_limit_refusal_without_reset_time_is_still_a_notice(): void {
         $classified = handler::classify_response(429, 0, json_encode(['detail' => 'request_limit_exceeded']));
 
         $this->assertSame('notice', $classified['type']);
-        $this->assertSame(get_string('error_ratelimit_exceeded', 'local_dttutor', ''), $classified['message']);
+        $this->assertSame(get_string('error_ratelimit_exceeded_later', 'local_dttutor'), $classified['message']);
         $this->assertDebuggingCalled('[local_dttutor] AI_API_RATE_LIMITED {"reset_at":0}');
     }
 
@@ -246,7 +246,7 @@ final class handler_failures_test extends \advanced_testcase {
     public function test_an_out_of_range_reset_time_is_not_shown(string $resetatjson): void {
         $limit = '{"detail":"request_limit_exceeded","reset_at":' . $resetatjson . '}';
         $old = '{"detail":"rate_limit_exceeded","reset_at":' . $resetatjson . '}';
-        $expected = get_string('error_ratelimit_exceeded', 'local_dttutor', '');
+        $expected = get_string('error_ratelimit_exceeded_later', 'local_dttutor');
 
         $fromlimit = handler::classify_response(429, 0, $limit);
         $fromold = handler::classify_response(403, 0, $old);
@@ -282,7 +282,7 @@ final class handler_failures_test extends \advanced_testcase {
         $this->resetDebugging();
 
         $this->assertStringContainsString(
-            userdate($resetat, get_string('strftimedatetime', 'langconfig')),
+            \aiprovider_datacurso\local\reset_time::format($resetat),
             $this->user_facing_text($classified)
         );
     }

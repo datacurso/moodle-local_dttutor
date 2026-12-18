@@ -196,7 +196,7 @@ final class handler_test extends \advanced_testcase {
 
         $response = handler::classify_response(403, 0, $body);
 
-        $retryat = userdate($resetat, get_string('strftimedatetime', 'langconfig'));
+        $retryat = \aiprovider_datacurso\local\reset_time::format($resetat);
         $this->assertSame([
             'type' => 'notice',
             'message' => get_string('error_ratelimit_exceeded', 'local_dttutor', $retryat),
@@ -207,12 +207,12 @@ final class handler_test extends \advanced_testcase {
     /**
      * MDL-UNIT-006: classifying the answer of the AI service.
      */
-    public function test_rate_limited_response_without_reset_time_is_a_notice_with_an_empty_retry_time(): void {
+    public function test_rate_limited_response_without_reset_time_is_a_notice_that_says_later(): void {
         $response = handler::classify_response(403, 0, json_encode(['detail' => 'rate_limit_exceeded']));
 
         $this->assertSame([
             'type' => 'notice',
-            'message' => get_string('error_ratelimit_exceeded', 'local_dttutor', ''),
+            'message' => get_string('error_ratelimit_exceeded_later', 'local_dttutor'),
         ], $response);
         $this->assertDebuggingCalled('[local_dttutor] AI_API_RATE_LIMITED {"reset_at":0}');
     }

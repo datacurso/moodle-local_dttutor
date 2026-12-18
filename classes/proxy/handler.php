@@ -355,12 +355,8 @@ class handler {
         if ($detail === 'request_limit_exceeded') {
             $rawresetat = $body['reset_at'] ?? 0;
             $resetat = \aiprovider_datacurso\local\service_refusal::bounded_reset_at($rawresetat);
-            $retryat = '';
-            if ($resetat > 0) {
-                $retryat = userdate($resetat, get_string('strftimedatetime', 'langconfig'));
-            }
             \local_dttutor_log('AI_API_RATE_LIMITED', ['reset_at' => $resetat], true);
-            return ['type' => 'notice', 'message' => get_string('error_ratelimit_exceeded', 'local_dttutor', $retryat)];
+            return ['type' => 'notice', 'message' => conversation_gate::retry_message($resetat)];
         }
 
         if ($detail === 'request_in_progress') {
@@ -422,10 +418,7 @@ class handler {
             if ($detail === 'rate_limit_exceeded') {
                 $rawresetat = $err['reset_at'] ?? 0;
                 $resetat = \aiprovider_datacurso\local\service_refusal::bounded_reset_at($rawresetat);
-                $retryat = $resetat > 0
-                    ? userdate($resetat, get_string('strftimedatetime', 'langconfig'))
-                    : '';
-                $message = get_string('error_ratelimit_exceeded', 'local_dttutor', $retryat);
+                $message = conversation_gate::retry_message($resetat);
                 \local_dttutor_log('AI_API_RATE_LIMITED', ['reset_at' => $resetat], true);
                 return ['type' => 'notice', 'message' => $message];
             }
