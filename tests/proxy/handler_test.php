@@ -38,19 +38,22 @@ final class handler_test extends \advanced_testcase {
      */
     public function test_payload_has_no_tool_definitions(): void {
         $this->resetAfterTest();
+        $pseudonym = (new fake_ai_client())->pseudonymise_userid(42);
         $messages = [
             ['role' => 'system', 'content' => 'You are a tutor.'],
             ['role' => 'user', 'content' => 'Hello'],
         ];
 
-        $payload = handler::build_payload('gemini-2.5-flash', $messages, 42, 'fake-site');
+        $payload = handler::build_payload('gemini-2.5-flash', $messages, $pseudonym, 'fake-site');
 
         $this->assertArrayNotHasKey('tools', $payload);
         $this->assertArrayNotHasKey('tool_choice', $payload);
         $this->assertSame('gemini-2.5-flash', $payload['model']);
         $this->assertSame($messages, $payload['messages']);
         $this->assertTrue($payload['stream']);
-        $this->assertSame('42', $payload['userid']);
+        $this->assertSame($pseudonym, $payload['userid']);
+        $this->assertSame(32, strlen($payload['userid']));
+        $this->assertNotSame('42', $payload['userid']);
         $this->assertSame('fake-site', $payload['site_id']);
     }
 
@@ -60,7 +63,7 @@ final class handler_test extends \advanced_testcase {
     public function test_payload_is_serialisable_without_tool_keys_anywhere(): void {
         $this->resetAfterTest();
 
-        $payload = handler::build_payload('gemini-2.5-flash', [['role' => 'user', 'content' => 'Hi']], 7, 'fake-site');
+        $payload = handler::build_payload('gemini-2.5-flash', [['role' => 'user', 'content' => 'Hi']], 'abc', 'fake-site');
         $json = json_encode($payload);
 
         $this->assertIsString($json);

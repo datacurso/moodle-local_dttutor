@@ -157,17 +157,17 @@ class handler {
      *
      * @param  string $model    Model name.
      * @param  array  $messages Conversation messages.
-     * @param  int    $userid   The requesting user's id.
+     * @param  string $userid   Pseudonym of the requesting user, never the Moodle id.
      * @param  string $siteid   Anonymous site identifier, as reported by the AI client.
      * @return array
      */
-    public static function build_payload(string $model, array $messages, int $userid, string $siteid): array {
+    public static function build_payload(string $model, array $messages, string $userid, string $siteid): array {
         return [
             'model'          => $model,
             'messages'       => $messages,
             'stream'         => true,
             'max_tokens'     => 16384,
-            'userid'         => (string)$userid,
+            'userid'         => $userid,
             'site_id'        => $siteid,
             'stream_options' => ['include_usage' => true],
         ];
@@ -192,7 +192,13 @@ class handler {
         $baseurl = rtrim($client->get_base_url(), '/');
         $apiurl  = $baseurl . '/provider/chat/completions';
 
-        $payload = self::build_payload($model, $messages, (int)$USER->id, $client->get_site_id());
+        // This call does not go through the AI provider's request(), so the pseudonym is set here.
+        $payload = self::build_payload(
+            $model,
+            $messages,
+            $client->pseudonymise_userid((int)$USER->id),
+            $client->get_site_id()
+        );
 
         \local_dttutor_log('AI_API_REQUEST', self::summarize_request_for_log($model, $messages));
 

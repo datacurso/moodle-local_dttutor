@@ -5,6 +5,12 @@ All notable changes to the Tutor-IA plugin (local_dttutor) will be documented in
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Privacy
+- **The real Moodle user id no longer leaves the site (DTT-PRIV-006)**: the streamed chat answer is requested through a connection of the tutor itself, outside the AI provider, and it carried the real user id as `userid`; opening a session sent the real id as `user_id` next to the pseudonym. Both now carry only the pseudonym of the AI provider (`ai_client::pseudonymise_userid()`, the same value the provider puts in every other request), and `user_id` is no longer sent. The service reads both fields as opaque text. The privacy declaration of `userid` now says it is a pseudonym. Tests: `tests/proxy/handler_test.php`, `tests/httpclient/tutoria_api_test.php`
+- **A deletion at the service is verified and leaves a receipt (DTT-PRIV-006)**: any successful answer to the purge of conversations counted as a completed deletion. It now needs `deleted: true` and the number of conversations and messages removed; otherwise the deletion stays pending and is retried. A confirmed deletion records the event `\local_dttutor\event\conversations_purged` with the scope and the counts, without naming the person. Tests: `tests/purge_conversations_test.php`
+
 ## [2.0.16] - 2026-11-09
 
 ### Security
