@@ -16,6 +16,10 @@
 
 namespace local_dttutor\proxy;
 
+defined('MOODLE_INTERNAL') || die();
+
+require_once(__DIR__ . '/../fixtures/provider_dependency_trait.php');
+
 use local_dttutor\session_store;
 
 /**
@@ -27,6 +31,8 @@ use local_dttutor\session_store;
  * @covers     \local_dttutor\proxy\conversation_gate
  */
 final class conversation_gate_test extends \advanced_testcase {
+    use \local_dttutor\fixtures\provider_dependency_trait;
+
     /**
      * Store a conversation as the counted start leaves it.
      *
@@ -175,6 +181,7 @@ final class conversation_gate_test extends \advanced_testcase {
      * The message carries the moment to try again, or says "later" when the refusal does not carry it.
      */
     public function test_limit_message_carries_the_retry_time(): void {
+        $this->require_request_limit();
         $this->resetAfterTest();
         $resetat = time() + 3600;
 
@@ -235,6 +242,7 @@ final class conversation_gate_test extends \advanced_testcase {
      * A start refused by the limit is refused to the user with the message, and nothing else goes on.
      */
     public function test_start_refused_by_the_limit_is_shown_with_the_retry_time(): void {
+        $this->require_request_limit();
         $this->resetAfterTest();
         $user = $this->getDataGenerator()->create_user();
         $course = $this->getDataGenerator()->create_course();
@@ -255,6 +263,7 @@ final class conversation_gate_test extends \advanced_testcase {
      * A refused start cannot be bypassed even when an older conversation handle is stored for the user.
      */
     public function test_refused_start_is_refused_even_with_a_stored_conversation(): void {
+        $this->require_request_limit();
         $this->resetAfterTest();
         $user = $this->getDataGenerator()->create_user();
         $course = $this->getDataGenerator()->create_course();

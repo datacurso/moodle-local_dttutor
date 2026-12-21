@@ -21,6 +21,7 @@ use local_dttutor\fixtures\fake_ai_client;
 defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/../fixtures/fake_ai_client.php');
+require_once(__DIR__ . '/../fixtures/provider_dependency_trait.php');
 
 /**
  * What the user is told when the AI service refuses or cannot be reached.
@@ -34,6 +35,8 @@ require_once(__DIR__ . '/../fixtures/fake_ai_client.php');
  * @covers     \local_dttutor\proxy\handler
  */
 final class handler_failures_test extends \advanced_testcase {
+    use \local_dttutor\fixtures\provider_dependency_trait;
+
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
@@ -118,6 +121,7 @@ final class handler_failures_test extends \advanced_testcase {
      * A 429 from the request limit of the service is told to the user with the time to try again.
      */
     public function test_a_request_limit_refusal_is_told_with_the_retry_time(): void {
+        $this->require_request_limit();
         $resetat = time() + 3600;
         $body = json_encode(['detail' => 'request_limit_exceeded', 'reset_at' => $resetat]);
 
@@ -135,6 +139,7 @@ final class handler_failures_test extends \advanced_testcase {
      * A 429 without a reset time still tells the user it is a limit, without a time.
      */
     public function test_a_request_limit_refusal_without_reset_time_is_still_a_notice(): void {
+        $this->require_request_limit();
         $classified = handler::classify_response(429, 0, json_encode(['detail' => 'request_limit_exceeded']));
 
         $this->assertSame('notice', $classified['type']);
@@ -184,6 +189,7 @@ final class handler_failures_test extends \advanced_testcase {
         string $detail,
         string $providerstring
     ): void {
+        $this->require_request_limit();
         $classified = handler::classify_response($httpcode, 0, json_encode(['detail' => $detail]));
 
         $this->assertSame([
@@ -197,6 +203,7 @@ final class handler_failures_test extends \advanced_testcase {
      * The text the service sends in its answer is shown when it is the one the Provider words.
      */
     public function test_a_provider_worded_refusal_shows_the_message_of_the_answer(): void {
+        $this->require_request_limit();
         $body = json_encode([
             'detail' => 'request_site_limit_reached',
             'message' => ['string_id' => 'request_site_limit_reached', 'string' => 'Site limit'],
@@ -216,6 +223,7 @@ final class handler_failures_test extends \advanced_testcase {
      * @param string $body Response body.
      */
     public function test_other_refusals_stay_a_generic_error(int $httpcode, string $body): void {
+        $this->require_request_limit();
         $classified = handler::classify_response($httpcode, 0, $body);
 
         $this->assertSame(['type' => 'error', 'error' => 'ai_api_error'], $classified);
@@ -244,6 +252,7 @@ final class handler_failures_test extends \advanced_testcase {
      * @param string $resetatjson JSON text of the reset_at value.
      */
     public function test_an_out_of_range_reset_time_is_not_shown(string $resetatjson): void {
+        $this->require_request_limit();
         $limit = '{"detail":"request_limit_exceeded","reset_at":' . $resetatjson . '}';
         $old = '{"detail":"rate_limit_exceeded","reset_at":' . $resetatjson . '}';
         $expected = get_string('error_ratelimit_exceeded_later', 'local_dttutor');
@@ -275,6 +284,7 @@ final class handler_failures_test extends \advanced_testcase {
      * A reset time within the next 24 hours is shown.
      */
     public function test_a_reset_time_inside_one_day_is_shown(): void {
+        $this->require_request_limit();
         $resetat = time() + 3600;
         $body = json_encode(['detail' => 'request_limit_exceeded', 'reset_at' => $resetat]);
 

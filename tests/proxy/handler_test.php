@@ -23,6 +23,7 @@ defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/../fixtures/fake_ai_client.php');
 require_once(__DIR__ . '/../fixtures/provider_exception.php');
+require_once(__DIR__ . '/../fixtures/provider_dependency_trait.php');
 
 /**
  * Tests for the chat proxy streaming handler.
@@ -33,6 +34,8 @@ require_once(__DIR__ . '/../fixtures/provider_exception.php');
  * @covers     \local_dttutor\proxy\handler
  */
 final class handler_test extends \advanced_testcase {
+    use \local_dttutor\fixtures\provider_dependency_trait;
+
     /**
      * MDL-CTR-003: contract of the request sent to the AI service.
      */
@@ -147,6 +150,7 @@ final class handler_test extends \advanced_testcase {
      * request id, and the identity of this plugin.
      */
     public function test_the_streaming_request_is_signed_over_its_exact_body(): void {
+        $this->require_request_limit();
         $this->resetAfterTest();
         $secret = 'a3f1c0de5b7a49e8b2d64f10c9e87a5d3b6c1f204e8d97ab5c3e1f0a2d4b6c8e';
         set_config('config_signing_secret', $secret, 'aiprovider_datacurso');
@@ -178,6 +182,7 @@ final class handler_test extends \advanced_testcase {
      * Without a signing secret the request id is still sent.
      */
     public function test_the_streaming_request_always_sends_a_request_id(): void {
+        $this->require_request_limit();
         $this->resetAfterTest();
         unset_config('config_signing_secret', 'aiprovider_datacurso');
 
@@ -191,6 +196,7 @@ final class handler_test extends \advanced_testcase {
      * MDL-UNIT-006: classifying the answer of the AI service.
      */
     public function test_rate_limited_response_becomes_a_notice_with_the_retry_time(): void {
+        $this->require_request_limit();
         $resetat = time() + 120;
         $body = json_encode(['detail' => 'rate_limit_exceeded', 'reset_at' => $resetat]);
 
@@ -208,6 +214,7 @@ final class handler_test extends \advanced_testcase {
      * MDL-UNIT-006: classifying the answer of the AI service.
      */
     public function test_rate_limited_response_without_reset_time_is_a_notice_that_says_later(): void {
+        $this->require_request_limit();
         $response = handler::classify_response(403, 0, json_encode(['detail' => 'rate_limit_exceeded']));
 
         $this->assertSame([
