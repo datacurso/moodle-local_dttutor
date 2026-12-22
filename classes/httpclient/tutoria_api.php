@@ -111,6 +111,14 @@ class tutoria_api {
             if ($this->cache !== null) {
                 $this->cache->delete($cachekey);
             }
+        } else {
+            // The cache is temporary: after a purge or an expiry the conversation Moodle stored is
+            // taken up again, so its start is not counted a second time against the request limit.
+            $stored = session_store::get_remote_session_id($userid, $courseid, $cmid);
+            if ($stored !== null && $this->is_backend_session_alive($stored)) {
+                $session = ['session_id' => $stored, 'session_ttl_seconds' => DAYSECS];
+                return $this->remember_session($cachekey, $session, $courseid, $userid, $cmid);
+            }
         }
 
         $requestdata = [
@@ -141,17 +149,21 @@ class tutoria_api {
     public function reset_session_v2(int $courseid, int $userid, ?int $cmid = null): array {
         $cachekey = self::get_session_v2_cache_key($courseid, $userid, $cmid);
 
-        if ($this->cache !== null) {
-            $cached = $this->cache->get($cachekey);
-            if (!empty($cached['session_id'])) {
-                try {
-                    $this->delete_session((string)$cached['session_id']);
-                } catch (\Throwable $e) {
-                    debugging('Failed to delete stale Tutor-IA session: ' . get_class($e), DEBUG_DEVELOPER);
-                }
+        // The stored conversation is replaced too: after a cache purge it is the only reference left,
+        // and leaving it would have the start take it up again.
+        $cached = $this->cache !== null ? $this->cache->get($cachekey) : false;
+        $previous = array_unique(array_filter([
+            (string)($cached['session_id'] ?? ''),
+            (string)session_store::get_remote_session_id($userid, $courseid, $cmid),
+        ]));
+        foreach ($previous as $sessionid) {
+            try {
+                $this->delete_session($sessionid);
+            } catch (\Throwable $e) {
+                debugging('Failed to delete stale Tutor-IA session: ' . get_class($e), DEBUG_DEVELOPER);
             }
-            $this->cache->delete($cachekey);
         }
+        $this->forget_cached_session($courseid, $userid, $cmid);
 
         return $this->start_session_v2($courseid, $userid, $cmid);
     }
