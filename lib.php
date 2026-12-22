@@ -154,3 +154,12 @@ function local_dttutor_log(string $event, array $data = [], bool $iserror = fals
         error_log($line);
     }
 }
+
+/**
+ * Security checks of the tutor, shown in the security report of the site.
+ *
+ * @return \core\check\check[]
+ */
+function local_dttutor_security_checks(): array {
+    return [new \local_dttutor\check\usage_limit()];
+}
