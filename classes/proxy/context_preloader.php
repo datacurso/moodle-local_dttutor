@@ -148,6 +148,7 @@ class context_preloader {
         $cache    = \cache::make('local_dttutor', 'course_knowledge');
         $cachekey = \local_dttutor\local\cached_text::knowledge_key((int)$course->id, $userid);
         $stamp    = self::content_stamp((int)$course->id);
+        $settings = self::settings_stamp();
 
         $now = \core\di::get(\core\clock::class)->time();
 
@@ -156,6 +157,7 @@ class context_preloader {
             is_array($cached)
             && (int)($cached['cacherev'] ?? -1) === (int)$course->cacherev
             && (int)($cached['contentstamp'] ?? -1) === $stamp
+            && ($cached['settings'] ?? '') === $settings
             && ((int)($cached['expires'] ?? 0) === 0 || (int)$cached['expires'] > $now)
         ) {
             return (string)$cached['text'];
@@ -165,6 +167,7 @@ class context_preloader {
         $cache->set($cachekey, [
             'cacherev' => (int)$course->cacherev,
             'contentstamp' => $stamp,
+            'settings' => $settings,
             'text' => $text,
             // The documents could not be read. Kept for a day, the block would leave them out long
             // after the service is back; not kept at all, every question would send them again
@@ -172,6 +175,25 @@ class context_preloader {
             'expires' => $complete ? 0 : $now + self::INCOMPLETE_TTL,
         ]);
         return $text;
+    }
+
+    /**
+     * A stamp of the settings that decide what the block carries.
+     *
+     * A site that stops sending the course material expects it to stop with the next question, not
+     * when the block kept for each user expires.
+     *
+     * @return string
+     */
+    private static function settings_stamp(): string {
+        return implode('|', [
+            (int)activity_content::is_enabled(),
+            activity_content::chars_per_activity(),
+            activity_content::chars_total(),
+            (int)file_content::is_enabled(),
+            file_content::chars_per_file(),
+            self::max_activities(),
+        ]);
     }
 
     /**

@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A change in the course material settings applies to the next question**: the block of course knowledge kept for each user was reused for up to 24 hours after switching off *Include course content*, so the material kept travelling to the AI service. The block is now rebuilt when any setting that decides its content changes.
+- The tutor no longer has a fixed English sentence to say that something is not available, which it repeated to students writing in other languages.
 - **A conversation start is no longer counted again after the Moodle cache is purged or expires**: the conversation Moodle stored is taken up again when the AI service still has it. Resetting a conversation also deletes the stored one when the cache no longer holds it. Tests: `tests/httpclient/tutoria_api_test.php`
 
 
