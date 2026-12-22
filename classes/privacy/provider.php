@@ -24,6 +24,7 @@ use core_privacy\local\request\contextlist;
 use core_privacy\local\request\core_userlist_provider;
 use core_privacy\local\request\plugin\provider as plugin_provider;
 use core_privacy\local\request\transform;
+use core_privacy\local\request\user_preference_provider;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 use local_dttutor\local\cached_text;
@@ -34,8 +35,9 @@ use local_dttutor\session_store;
 /**
  * Privacy Subsystem implementation for local_dttutor.
  *
- * User data lives in course contexts: the per-course tutor enablement (last editor)
- * and the handles of the chat sessions each user opened with the Datacurso AI service.
+ * User data lives in course contexts: the per-course tutor enablement (last editor),
+ * the questions asked today (a user preference per course) and the handles of the chat sessions
+ * each user opened with the Datacurso AI service.
  * The conversations themselves are held by that service: exporting a session reads its
  * messages from there, and deleting one also requests its remote deletion, kept pending
  * until the service confirms it.
@@ -44,7 +46,7 @@ use local_dttutor\session_store;
  * @copyright  2026 Datacurso
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
-class provider implements core_userlist_provider, metadata_provider, plugin_provider {
+class provider implements core_userlist_provider, metadata_provider, plugin_provider, user_preference_provider {
     #[\Override]
     public static function get_metadata(collection $collection): collection {
         $collection->add_database_table('local_dttutor_course_config', [
@@ -61,11 +63,8 @@ class provider implements core_userlist_provider, metadata_provider, plugin_prov
             'userid' => 'privacy:metadata:local_dttutor_session:userid',
         ], 'privacy:metadata:local_dttutor_session');
 
-        // The questions each user asked today in each course, one row per user and course.
-        $collection->add_database_table('config_plugins', [
-            'name' => 'privacy:metadata:config_plugins:name',
-            'value' => 'privacy:metadata:config_plugins:value',
-        ], 'privacy:metadata:config_plugins');
+        // The questions the user asked today in each course, one preference per course.
+        $collection->add_user_preference(rtrim(daily_quota::PREFERENCE_PREFIX, '_'), 'privacy:metadata:preference:dayquota');
 
         // A deletion the AI service failed to confirm waits in the queue of ad hoc tasks of Moodle
         // until the service confirms it. It names no user for the deletion of a single session,
@@ -133,6 +132,15 @@ class provider implements core_userlist_provider, metadata_provider, plugin_prov
                    AND s.userid = :userid";
         $contextlist->add_from_sql($sql, $params);
 
+        global $DB;
+        $name = $DB->sql_concat("'" . daily_quota::PREFERENCE_PREFIX . "'", 'ctx.instanceid');
+        $sql = "SELECT ctx.id
+                  FROM {context} ctx
+                  JOIN {user_preferences} up ON up.name = $name
+                 WHERE ctx.contextlevel = :contextlevel
+                   AND up.userid = :userid";
+        $contextlist->add_from_sql($sql, $params);
+
         return $contextlist;
     }
 
@@ -149,6 +157,25 @@ class provider implements core_userlist_provider, metadata_provider, plugin_prov
 
         $sql = "SELECT userid FROM {local_dttutor_session} WHERE courseid = :courseid";
         $userlist->add_from_sql('userid', $sql, $params);
+
+        $sql = "SELECT userid FROM {user_preferences} WHERE name = :name";
+        $userlist->add_from_sql('userid', $sql, ['name' => daily_quota::preference_name((int)$context->instanceid)]);
+    }
+
+    #[\Override]
+    public static function export_user_preferences(int $userid) {
+        foreach (daily_quota::counters_of($userid) as $courseid => $counter) {
+            writer::export_user_preference(
+                'local_dttutor',
+                daily_quota::preference_name($courseid),
+                $counter['value'],
+                get_string('privacy:export:dayquota', 'local_dttutor', (object)[
+                    'courseid' => $courseid,
+                    'day' => $counter['day'],
+                    'used' => $counter['used'],
+                ])
+            );
+        }
     }
 
     #[\Override]
@@ -227,7 +254,7 @@ class provider implements core_userlist_provider, metadata_provider, plugin_prov
 
         // First the text cached from the course, which does not depend on the service (DTT-PRIV-005).
         cached_text::forget_course($courseid);
-        daily_quota::forget(null, $courseid);
+        daily_quota::forget($courseid);
 
         // The service is asked for the whole course first, so the conversations that were
         // never registered here go with it; the stored handles are then only deleted locally.
@@ -248,7 +275,7 @@ class provider implements core_userlist_provider, metadata_provider, plugin_prov
             }
             $params = ['courseid' => (int)$context->instanceid, 'userid' => $userid];
             cached_text::forget_users_in_course($params['courseid'], [$userid]);
-            daily_quota::forget($userid, $params['courseid']);
+            daily_quota::forget($params['courseid'], $userid);
 
             $remote = session_store::purge_remote_conversations($userid, $params['courseid']);
             session_store::purge('courseid = :courseid AND userid = :userid', $params, $remote === null);
@@ -275,7 +302,7 @@ class provider implements core_userlist_provider, metadata_provider, plugin_prov
 
         $remote = true;
         foreach ($userids as $userid) {
-            daily_quota::forget((int)$userid, $params['courseid']);
+            daily_quota::forget($params['courseid'], (int)$userid);
             $remote = session_store::purge_remote_conversations((int)$userid, $params['courseid']) !== null && $remote;
         }
 

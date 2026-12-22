@@ -35,7 +35,7 @@ class observer {
     public static function course_deleted(\core\event\course_deleted $event): void {
         $courseid = (int)$event->objectid;
         course_config::delete($courseid);
-        proxy\daily_quota::forget(null, $courseid);
+        proxy\daily_quota::forget($courseid);
         // Nothing of the course ever reached the service: do not ask it, do not log a failure.
         if (!session_store::has_sessions(null, $courseid)) {
             return;
@@ -53,7 +53,6 @@ class observer {
         $userid = (int)$event->objectid;
         // Before the early return: the knowledge blocks are cached whether or not a session was stored.
         local\cached_text::forget_user($userid);
-        proxy\daily_quota::forget($userid, null);
         // Nothing of the user ever reached the service: do not ask it, do not log a failure.
         if (!session_store::has_sessions($userid, null)) {
             return;

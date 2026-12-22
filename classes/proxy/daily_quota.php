@@ -22,9 +22,11 @@ namespace local_dttutor\proxy;
  * The window is the calendar day of the site time zone, not of the user: a user can change the
  * time zone of the profile, which would otherwise open a new window at will.
  *
- * Each user and course has one row in config_plugins holding "day:used", read and written directly
- * (never through the cached config API), so it survives a cache purge and is shared by every web
- * server. It does not depend on the stored conversations: deleting one gives no question back.
+ * Each user and course has one row in user_preferences holding "day:used". It is read and written
+ * directly, never through the preference API, whose copy kept in the session is stale when the same
+ * user has several sessions; so it survives a cache purge and is shared by every web server. Core
+ * removes it with the user. It does not depend on the stored conversations: deleting one gives no
+ * question back.
  *
  * A question is reserved before anything is asked of the service and counts even when its answer
  * fails. It fails closed: when the lock or the counter cannot be used the question is refused.
@@ -40,8 +42,8 @@ class daily_quota {
     /** @var string Setting holding the daily quota; 0 accepts no question at all. */
     public const SETTING = 'maxdailymessages';
 
-    /** @var string Prefix of the counter rows, followed by "{userid}_{courseid}". */
-    private const COUNTER_PREFIX = 'dayquota_';
+    /** @var string Prefix of the preference name of a counter, followed by the course id. */
+    public const PREFERENCE_PREFIX = 'local_dttutor_dayquota_';
 
     /** @var string Type of the lock factory the counters share. */
     private const LOCK_TYPE = 'local_dttutor_dayquota';
@@ -78,11 +80,11 @@ class daily_quota {
         global $DB;
 
         $max = self::max_messages();
-        $name = self::counter_name($userid, $courseid);
+        $lockname = $userid . '_' . $courseid;
         $lock = null;
         try {
             $factory = \core\lock\lock_config::get_lock_factory(self::LOCK_TYPE);
-            $lock = $factory->get_lock($name, self::LOCK_TIMEOUT, self::LOCK_MAX_LIFETIME);
+            $lock = $factory->get_lock($lockname, self::LOCK_TIMEOUT, self::LOCK_MAX_LIFETIME);
             if ($lock === false) {
                 throw new \moodle_exception('error_conversation_counter_unavailable', 'local_dttutor');
             }
@@ -91,13 +93,13 @@ class daily_quota {
             if ($used >= $max) {
                 throw new \moodle_exception('error_daily_message_limit', 'local_dttutor', '', $max);
             }
-            $conditions = ['plugin' => 'local_dttutor', 'name' => $name];
+            $conditions = ['userid' => $userid, 'name' => self::preference_name($courseid)];
             $value = self::today() . ':' . ($used + 1);
-            $id = $DB->get_field('config_plugins', 'id', $conditions);
+            $id = $DB->get_field('user_preferences', 'id', $conditions);
             if ($id) {
-                $DB->set_field('config_plugins', 'value', $value, ['id' => $id]);
+                $DB->set_field('user_preferences', 'value', $value, ['id' => $id]);
             } else {
-                $DB->insert_record('config_plugins', (object)($conditions + ['value' => $value]));
+                $DB->insert_record('user_preferences', (object)($conditions + ['value' => $value]));
             }
         } catch (\Throwable $e) {
             if ($e instanceof \moodle_exception && in_array($e->errorcode, self::OWN_ERRORS, true)) {
@@ -121,41 +123,65 @@ class daily_quota {
      */
     public static function used_today(int $userid, int $courseid): int {
         global $DB;
-        $value = $DB->get_field('config_plugins', 'value', [
-            'plugin' => 'local_dttutor',
-            'name' => self::counter_name($userid, $courseid),
+        $value = $DB->get_field('user_preferences', 'value', [
+            'userid' => $userid,
+            'name' => self::preference_name($courseid),
         ]);
-        [$day, $used] = explode(':', $value === false ? ':0' : $value, 2) + [1 => '0'];
-        return $day === self::today() ? (int)$used : 0;
+        [$day, $used] = self::parse((string)$value);
+        return $day === self::today() ? $used : 0;
     }
 
     /**
-     * Delete the counters of a user, of a course, or of a user in a course.
+     * Name of the preference holding the counter of a course.
      *
-     * @param int|null $userid Null for every user.
-     * @param int|null $courseid Null for every course.
+     * @param int $courseid
+     * @return string
      */
-    public static function forget(?int $userid, ?int $courseid): void {
+    public static function preference_name(int $courseid): string {
+        return self::PREFERENCE_PREFIX . $courseid;
+    }
+
+    /**
+     * The stored counters of a user.
+     *
+     * @param int $userid
+     * @return array<int, array{value: string, day: string, used: int}> Keyed by course id.
+     */
+    public static function counters_of(int $userid): array {
         global $DB;
-
-        if ($userid === null && $courseid === null) {
-            return;
-        }
-        if ($userid !== null && $courseid !== null) {
-            $DB->delete_records('config_plugins', [
-                'plugin' => 'local_dttutor',
-                'name' => self::counter_name($userid, $courseid),
-            ]);
-            return;
-        }
-
-        $pattern = $DB->sql_like_escape(self::COUNTER_PREFIX)
-            . ($userid ?? '%') . $DB->sql_like_escape('_') . ($courseid ?? '%');
-        $DB->delete_records_select(
-            'config_plugins',
-            'plugin = :plugin AND ' . $DB->sql_like('name', ':name'),
-            ['plugin' => 'local_dttutor', 'name' => $pattern]
+        [$like, $params] = self::name_like();
+        $rows = $DB->get_records_select_menu(
+            'user_preferences',
+            "userid = :userid AND $like",
+            $params + ['userid' => $userid],
+            'name',
+            'name, value'
         );
+
+        $counters = [];
+        foreach ($rows as $name => $value) {
+            [$day, $used] = self::parse($value);
+            $courseid = (int)substr($name, strlen(self::PREFERENCE_PREFIX));
+            $counters[$courseid] = ['value' => $value, 'day' => $day, 'used' => $used];
+        }
+        return $counters;
+    }
+
+    /**
+     * Delete the counters of a course, for every user or for one.
+     *
+     * The counters of a deleted user are removed by core with the rest of their preferences.
+     *
+     * @param int $courseid
+     * @param int|null $userid Null for every user.
+     */
+    public static function forget(int $courseid, ?int $userid = null): void {
+        global $DB;
+        $conditions = ['name' => self::preference_name($courseid)];
+        if ($userid !== null) {
+            $conditions['userid'] = $userid;
+        }
+        $DB->delete_records('user_preferences', $conditions);
     }
 
     /**
@@ -163,14 +189,33 @@ class daily_quota {
      */
     public static function forget_past_days(): void {
         global $DB;
+        [$like, $params] = self::name_like();
+        $select = $like . ' AND ' . $DB->sql_like('value', ':today', true, true, true);
+        $DB->delete_records_select('user_preferences', $select, $params + ['today' => self::today() . ':%']);
+    }
 
-        $select = 'plugin = :plugin AND ' . $DB->sql_like('name', ':name')
-            . ' AND ' . $DB->sql_like('value', ':today', true, true, true);
-        $DB->delete_records_select('config_plugins', $select, [
-            'plugin' => 'local_dttutor',
-            'name' => $DB->sql_like_escape(self::COUNTER_PREFIX) . '%',
-            'today' => self::today() . ':%',
-        ]);
+    /**
+     * SQL condition matching the preference names of the counters.
+     *
+     * @return array Condition and its parameters.
+     */
+    private static function name_like(): array {
+        global $DB;
+        return [
+            $DB->sql_like('name', ':name'),
+            ['name' => $DB->sql_like_escape(self::PREFERENCE_PREFIX) . '%'],
+        ];
+    }
+
+    /**
+     * Split a stored value.
+     *
+     * @param string $value "day:used", or empty when there is no counter.
+     * @return array{0: string, 1: int} Day and questions used.
+     */
+    private static function parse(string $value): array {
+        [$day, $used] = explode(':', $value, 2) + [1 => '0'];
+        return [$day, (int)$used];
     }
 
     /**
@@ -182,16 +227,5 @@ class daily_quota {
         return \core\di::get(\core\clock::class)->now()
             ->setTimezone(\core_date::get_server_timezone_object())
             ->format('Ymd');
-    }
-
-    /**
-     * Name of the counter row of a user in a course.
-     *
-     * @param int $userid
-     * @param int $courseid
-     * @return string
-     */
-    private static function counter_name(int $userid, int $courseid): string {
-        return self::COUNTER_PREFIX . $userid . '_' . $courseid;
     }
 }

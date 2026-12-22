@@ -177,7 +177,7 @@ AI Tutor Chat processes personal data both inside Moodle and in the external Dat
 |---|---|---|
 | `local_dttutor_course_config` | The per-course enablement flag and the ID of the user who last edited it | Enable the tutor per course |
 | `local_dttutor_session` | One handle per user, course and activity of the chat session opened in the Datacurso AI service (no message content) | Reuse the remote session and be able to delete it later |
-| `config_plugins` (`dayquota_*`) | The number of questions each user asked today in each course (removed by privacy deletions, user or course deletion, and the retention task) | Apply the daily quota |
+| User preference `local_dttutor_dayquota_<course id>` | The number of questions the user asked today in that course (exported and deleted by privacy requests; also removed with the user or the course, and by the retention task) | Apply the daily quota |
 | Cache `local_dttutor/sessions` | The same session handles, for fast lookup | Avoid creating a new remote session on every request |
 | Cache `local_dttutor/file_text` | The text read out of each course document, by content hash of the file (a week) | Read a document once instead of on every question |
 | Cache `local_dttutor/course_knowledge` | The course knowledge block built for each user and course, which carries that text (a day) | Avoid rebuilding it on every question |

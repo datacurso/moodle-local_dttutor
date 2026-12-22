@@ -247,19 +247,86 @@ final class daily_quota_test extends \advanced_testcase {
     public function test_retention_task_removes_counters_of_past_days(): void {
         global $DB;
         [$userid, $courseid] = $this->prepare(5);
+        $other = (int)$this->getDataGenerator()->create_user()->id;
         $clock = $this->mock_clock_with_frozen(1800000000);
         daily_quota::reserve($userid, $courseid);
+        set_user_preference('local_dttutor_other', 'kept', $userid);
         $clock->bump(2 * DAYSECS);
-        daily_quota::reserve($userid + 1, $courseid);
+        daily_quota::reserve($other, $courseid);
 
         (new purge_old_conversations())->execute();
 
-        $names = $DB->get_fieldset_select(
-            'config_plugins',
-            'name',
-            'plugin = ? AND ' . $DB->sql_like('name', '?'),
-            ['local_dttutor', 'dayquota%']
+        $name = 'local_dttutor_dayquota_' . $courseid;
+        $this->assertFalse($DB->record_exists('user_preferences', ['userid' => $userid, 'name' => $name]));
+        $this->assertTrue($DB->record_exists('user_preferences', ['userid' => $other, 'name' => $name]));
+        $this->assertTrue($DB->record_exists('user_preferences', ['userid' => $userid, 'name' => 'local_dttutor_other']));
+    }
+
+    /**
+     * The counter is a preference of the user, one per course, and stays out of the plugin configuration.
+     */
+    public function test_counter_is_a_user_preference_and_not_plugin_configuration(): void {
+        global $DB;
+        [$userid, $courseid] = $this->prepare(5);
+        $this->mock_clock_with_frozen(1800000000);
+        $config = (array)get_config('local_dttutor');
+
+        daily_quota::reserve($userid, $courseid);
+        daily_quota::reserve($userid, $courseid);
+
+        $value = $DB->get_field('user_preferences', 'value', [
+            'userid' => $userid,
+            'name' => 'local_dttutor_dayquota_' . $courseid,
+        ]);
+        $this->assertMatchesRegularExpression('/^\d{8}:2$/', (string)$value);
+        $this->assertEquals($config, (array)get_config('local_dttutor'));
+    }
+
+    /**
+     * Two questions that overlap for the last one of the day: the one reserved second is refused.
+     */
+    public function test_overlapping_questions_cannot_both_take_the_last_one(): void {
+        [$userid, $courseid] = $this->prepare(1);
+        $second = null;
+        $calls = 0;
+
+        $first = conversation_gate::open($userid, $courseid, null, function () use ($userid, $courseid, &$second, &$calls) {
+            // The second question arrives while the first one is still talking to the service.
+            $second = $this->ask($userid, $courseid, $calls);
+            session_store::upsert($userid, $courseid, null, 'first');
+            return 'first';
+        });
+
+        $this->assertNull($first['refusal']);
+        $this->assertSame('daily_message_limit', $second['body']['error']);
+        $this->assertSame(0, $calls);
+        $this->assertSame(1, daily_quota::used_today($userid, $courseid));
+    }
+
+    /**
+     * A privacy request finds the course of a counter even with no conversation left, and exports it.
+     */
+    public function test_privacy_finds_and_exports_the_counter(): void {
+        [$userid, $courseid] = $this->prepare(5);
+        $this->mock_clock_with_frozen(1800000000);
+        $context = \context_course::instance($courseid);
+        daily_quota::reserve($userid, $courseid);
+
+        $this->assertContainsEquals($context->id, provider::get_contexts_for_userid($userid)->get_contextids());
+        $userlist = new \core_privacy\local\request\userlist($context, 'local_dttutor');
+        provider::get_users_in_context($userlist);
+        $this->assertContainsEquals($userid, $userlist->get_userids());
+
+        provider::export_user_preferences($userid);
+        $exported = (array)\core_privacy\local\request\writer::with_context(\context_system::instance())
+            ->get_user_preferences('local_dttutor');
+        $name = 'local_dttutor_dayquota_' . $courseid;
+        $this->assertArrayHasKey($name, $exported);
+        $day = (new \DateTime('@1800000000'))->setTimezone(\core_date::get_server_timezone_object())->format('Ymd');
+        $this->assertSame("$day:1", $exported[$name]->value);
+        $this->assertSame(
+            get_string('privacy:export:dayquota', 'local_dttutor', (object)['courseid' => $courseid, 'day' => $day, 'used' => 1]),
+            $exported[$name]->description
         );
-        $this->assertSame(['dayquota_' . ($userid + 1) . '_' . $courseid], array_values($names));
     }
 }
