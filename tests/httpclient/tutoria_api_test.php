@@ -119,6 +119,67 @@ final class tutoria_api_test extends \advanced_testcase {
     }
 
     /**
+     * L10: purging the temporary cache of Moodle does not count the start of the same conversation again.
+     */
+    public function test_a_stored_conversation_is_not_started_again_after_a_cache_purge(): void {
+        $this->resetAfterTest();
+        $fake = new fake_ai_client();
+        $fake->enqueue($this->session_response('remote-kept'));
+        $api = new tutoria_api($fake);
+        $api->start_session_v2(2, 3);
+        purge_all_caches();
+
+        $api = new tutoria_api($fake);
+        $again = $api->start_session_v2(2, 3);
+        $cached = $api->start_session_v2(2, 3);
+
+        $this->assertSame('remote-kept', $again['session_id']);
+        $this->assertSame('remote-kept', $cached['session_id']);
+        $this->assertSame(
+            ['POST /chat/start/v2', 'GET /chat/history?session_id=remote-kept&limit=1&offset=0'],
+            $fake->get_call_signatures()
+        );
+    }
+
+    /**
+     * L10: a stored conversation the service no longer has is started again.
+     */
+    public function test_a_stored_conversation_the_service_lost_is_started_again(): void {
+        $this->resetAfterTest();
+        session_store::upsert(3, 2, null, 'remote-gone');
+        $fake = new fake_ai_client();
+        $fake->enqueue(new \moodle_exception('httperror', 'error', '', 404));
+        $fake->enqueue($this->session_response('remote-new'));
+        $api = new tutoria_api($fake);
+
+        $session = $api->start_session_v2(2, 3);
+        $this->assertDebuggingCalled();
+
+        $this->assertSame('remote-new', $session['session_id']);
+        $this->assertSame('remote-new', session_store::get_remote_session_id(3, 2, null));
+    }
+
+    /**
+     * L10: a reset after a cache purge still replaces the stored conversation with a new, counted one.
+     */
+    public function test_reset_after_a_cache_purge_replaces_the_stored_conversation(): void {
+        $this->resetAfterTest();
+        session_store::upsert(3, 2, null, 'remote-old');
+        $fake = new fake_ai_client();
+        $fake->enqueue(['deleted' => true]);
+        $fake->enqueue($this->session_response('remote-fresh'));
+        $api = new tutoria_api($fake);
+
+        $session = $api->reset_session_v2(2, 3);
+
+        $this->assertSame('remote-fresh', $session['session_id']);
+        $this->assertSame(
+            ['DELETE /chat/session/remote-old', 'POST /chat/start/v2'],
+            $fake->get_call_signatures()
+        );
+    }
+
+    /**
      * MDL-INT-018: reusing and validating the remote conversation.
      */
     public function test_forget_cached_session_clears_the_v2_key(): void {

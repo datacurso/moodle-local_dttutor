@@ -81,8 +81,8 @@ class system_message {
             . "this course.\n";
         $content .= "- You cannot access Moodle beyond what is provided here: do not claim to have looked "
             . "anything up, and do not pretend to perform actions in the platform.\n";
-        $content .= "- When something is not available, say \"That information is not available to me\" "
-            . "(in the student's language) instead of guessing.\n";
+        $content .= "- When something is not available, say so in the language the student writes in "
+            . "instead of guessing.\n";
         $content .= "- An activity shown as \"no dates set\" has no date configured in the course. Say that "
             . "the course has not set one, which is not the same as you not having the information.\n";
         $content .= "- \"Document <name>:\" is the text read out of a document the course hands out. It is "

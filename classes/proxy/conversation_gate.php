@@ -30,7 +30,9 @@ use local_dttutor\session_store;
  *   conversation is the one Moodle stored for that user, course and module when the start succeeded,
  *   and it is never taken from the browser;
  * - each conversation accepts a bounded number of messages, so one counted start cannot be turned
- *   into unlimited answers.
+ *   into unlimited answers;
+ * - each user has a bounded number of questions per course and day ({@see daily_quota}), reserved
+ *   before anything is asked of the service.
  *
  * @package    local_dttutor
  * @copyright  2026 Datacurso
@@ -153,6 +155,48 @@ class conversation_gate {
             'local_dttutor',
             \aiprovider_datacurso\local\reset_time::format($resetat)
         );
+    }
+
+    /**
+     * The whole gate for one question: reserve it in the daily quota, then start the conversation,
+     * then admit the message. When the quota refuses, the start is never called, so nothing is asked
+     * of the service.
+     *
+     * @param int $userid User asking.
+     * @param int $courseid Course of the conversation.
+     * @param int|null $cmid Module of the conversation, or null for the whole course.
+     * @param callable $startsession Starts the conversation with the service and returns its handle, or null.
+     * @return array ['refusal' => array|null as in {@see self::admit()}, 'sessionid' => string|null]
+     */
+    public static function open(int $userid, int $courseid, ?int $cmid, callable $startsession): array {
+        try {
+            daily_quota::reserve($userid, $courseid);
+        } catch (\moodle_exception $e) {
+            $exhausted = $e->errorcode === 'error_daily_message_limit';
+            return [
+                'refusal' => [
+                    'status' => $exhausted ? 429 : 503,
+                    'body' => [
+                        'error' => $exhausted ? 'daily_message_limit' : 'conversation_not_started',
+                        'message' => $e->getMessage(),
+                    ],
+                ],
+                'sessionid' => null,
+            ];
+        }
+
+        $sessionid = null;
+        $startfailure = null;
+        try {
+            $sessionid = $startsession();
+        } catch (\Throwable $e) {
+            $startfailure = $e;
+        }
+
+        return [
+            'refusal' => self::admit($userid, $courseid, $cmid, $sessionid, $startfailure),
+            'sessionid' => $sessionid,
+        ];
     }
 
     /**

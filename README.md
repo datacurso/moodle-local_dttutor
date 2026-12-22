@@ -177,6 +177,7 @@ AI Tutor Chat processes personal data both inside Moodle and in the external Dat
 |---|---|---|
 | `local_dttutor_course_config` | The per-course enablement flag and the ID of the user who last edited it | Enable the tutor per course |
 | `local_dttutor_session` | One handle per user, course and activity of the chat session opened in the Datacurso AI service (no message content) | Reuse the remote session and be able to delete it later |
+| User preference `local_dttutor_dayquota_<course id>` | The number of questions the user asked today in that course (exported and deleted by privacy requests; also removed with the user or the course, and by the retention task) | Apply the daily quota |
 | Cache `local_dttutor/sessions` | The same session handles, for fast lookup | Avoid creating a new remote session on every request |
 | Cache `local_dttutor/file_text` | The text read out of each course document, by content hash of the file (a week) | Read a document once instead of on every question |
 | Cache `local_dttutor/course_knowledge` | The course knowledge block built for each user and course, which carries that text (a day) | Avoid rebuilding it on every question |
@@ -208,6 +209,8 @@ The local deletion always completes, so a privacy request never waits on a third
 
 The tutor counts **conversations**, not messages. The Datacurso AI Provider limits how many conversations a user may start (the start of a conversation is the request `/chat/start/v2`); reading, answering and persisting messages do not consume it. The limit is **enabled by default** with a documented value of **10 conversations per user per day**, so a site that configured nothing is protected and nothing errors. The administrator can change the value, or turn it off explicitly, in the AI provider (*Site administration > Reports > General report Datacurso AI > Configuration*).
 
+A conversation already started is not counted again when the Moodle cache is purged or expires: the stored conversation is reused while the AI service still has it.
+
 A conversation start refused by the limit is shown in the chat with the time the user may try again; no answer is requested.
 
 The answers do not pass through the provider, so the tutor closes that path itself, on the server:
@@ -215,7 +218,8 @@ The answers do not pass through the provider, so the tutor closes that path itse
 | Rule | Detail |
 | --- | --- |
 | Answers only in a started conversation | A question is answered only in the conversation Moodle stored for that user, course and module when its start was accepted. The browser never names the conversation. If the start was refused or failed, the question is not sent to the service. |
-| Messages per conversation | Each conversation accepts **30 messages** by default (setting *Messages per conversation*; `0` turns it off). A user who reaches it starts a new conversation, which counts against the limit above. With the defaults one user obtains at most 300 answers a day. |
+| Questions per user, course and day | Each user may ask **100 questions** per course and day by default (setting *Questions per user, course and day*), counted across all conversations. The question is reserved before the AI service is contacted and counts even when its answer fails; if the counter cannot be checked it is refused. The day is the calendar day of the site time zone. `0` accepts no question; there is no unlimited value. |
+| Messages per conversation | Each conversation accepts **30 messages** by default (setting *Messages per conversation*; `0` turns it off). A user who reaches it starts a new conversation, which counts against the limit above. |
 
 Independently of that limit, each user may have only **one question in flight per course**. While an answer is on its way, a second question of the same user in the same course (from another tab or device, or sent directly to the chat proxy) is refused with HTTP 429 before any service is contacted, and the chat tells the user to wait for the answer. Other users, and the same user in other courses, are not affected. The lock uses the Moodle lock API (`\core\lock\lock_config`), so it holds across web servers that share the database.
 

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Daily quota of questions per user and course** (DTT-SEC-006-R1): new setting *Questions per user, course and day* (default 100; `0` accepts no question; an empty or invalid value applies the default; there is no unlimited value). Each question is reserved under a Moodle lock before the AI service is contacted, counts even when its answer fails, and is refused when the counter cannot be checked. The day is the calendar day of the site time zone. Deleting a conversation gives no question back. The counter is a user preference per course, exported and deleted by privacy requests. Tests: `tests/proxy/daily_quota_test.php`, `tests/behat/daily_quota.feature`
+
+### Fixed
+
+- **A change in the course material settings applies to the next question**: the block of course knowledge kept for each user was reused for up to 24 hours after switching off *Include course content*, so the material kept travelling to the AI service. The block is now rebuilt when any setting that decides its content changes.
+- The tutor no longer has a fixed English sentence to say that something is not available, which it repeated to students writing in other languages.
+- **A conversation start is no longer counted again after the Moodle cache is purged or expires**: the conversation Moodle stored is taken up again when the AI service still has it. Resetting a conversation also deletes the stored one when the cache no longer holds it. Tests: `tests/httpclient/tutoria_api_test.php`
+
 
 ## [2.0.17] - 2026-12-18
 
