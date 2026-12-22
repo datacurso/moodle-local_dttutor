@@ -40,6 +40,8 @@ final class observer_test extends \advanced_testcase {
      */
     private function fake_remote_api(): fake_ai_client {
         $fake = new fake_ai_client();
+        // Whatever is asked, the service confirms a deletion that removed nothing.
+        $fake->defaultresponse = ['deleted' => true, 'deleted_sessions' => 0, 'deleted_messages' => 0];
         \core\di::set(ai_client::class, $fake);
         return $fake;
     }

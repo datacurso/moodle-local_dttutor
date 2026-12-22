@@ -134,7 +134,7 @@ final class pending_deletion_test extends \advanced_testcase {
      * DTT-PRIV-004: a purge is asked for with its scope.
      */
     public function test_a_purge_is_asked_for_with_its_scope(): void {
-        [$api, $fake] = $this->api(['deleted_sessions' => 3]);
+        [$api, $fake] = $this->api(['deleted' => true, 'deleted_sessions' => 3, 'deleted_messages' => 9]);
 
         pending_deletion::attempt($api, ['remotesessionid' => null, 'userid' => null, 'courseid' => 7]);
 

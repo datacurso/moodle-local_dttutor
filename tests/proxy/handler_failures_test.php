@@ -21,6 +21,7 @@ use local_dttutor\fixtures\fake_ai_client;
 defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/../fixtures/fake_ai_client.php');
+require_once(__DIR__ . '/../fixtures/provider_dependency_trait.php');
 
 /**
  * What the user is told when the AI service refuses or cannot be reached.
@@ -34,6 +35,8 @@ require_once(__DIR__ . '/../fixtures/fake_ai_client.php');
  * @covers     \local_dttutor\proxy\handler
  */
 final class handler_failures_test extends \advanced_testcase {
+    use \local_dttutor\fixtures\provider_dependency_trait;
+
     protected function setUp(): void {
         parent::setUp();
         $this->resetAfterTest();
@@ -112,5 +115,185 @@ final class handler_failures_test extends \advanced_testcase {
         $this->resetDebugging();
 
         $this->assertSame('ai_api_error', $this->user_facing_text($classified));
+    }
+
+    /**
+     * A 429 from the request limit of the service is told to the user with the time to try again.
+     */
+    public function test_a_request_limit_refusal_is_told_with_the_retry_time(): void {
+        $this->require_request_limit();
+        $resetat = time() + 3600;
+        $body = json_encode(['detail' => 'request_limit_exceeded', 'reset_at' => $resetat]);
+
+        $classified = handler::classify_response(429, 0, $body);
+
+        $retryat = \aiprovider_datacurso\local\reset_time::format($resetat);
+        $this->assertSame([
+            'type' => 'notice',
+            'message' => get_string('error_ratelimit_exceeded', 'local_dttutor', $retryat),
+        ], $classified);
+        $this->assertDebuggingCalled('[local_dttutor] AI_API_RATE_LIMITED {"reset_at":' . $resetat . '}');
+    }
+
+    /**
+     * A 429 without a reset time still tells the user it is a limit, without a time.
+     */
+    public function test_a_request_limit_refusal_without_reset_time_is_still_a_notice(): void {
+        $this->require_request_limit();
+        $classified = handler::classify_response(429, 0, json_encode(['detail' => 'request_limit_exceeded']));
+
+        $this->assertSame('notice', $classified['type']);
+        $this->assertSame(get_string('error_ratelimit_exceeded_later', 'local_dttutor'), $classified['message']);
+        $this->assertDebuggingCalled('[local_dttutor] AI_API_RATE_LIMITED {"reset_at":0}');
+    }
+
+    /**
+     * A 429 because a question is already in flight asks the user to wait for its answer.
+     */
+    public function test_a_request_in_progress_refusal_asks_the_user_to_wait(): void {
+        $body = json_encode(['detail' => 'request_in_progress', 'reset_at' => time() + 5]);
+
+        $classified = handler::classify_response(429, 0, $body);
+
+        $this->assertSame([
+            'type' => 'notice',
+            'message' => get_string('error_request_in_progress', 'local_dttutor'),
+        ], $classified);
+        $this->assertDebuggingCalled('[local_dttutor] AI_API_REQUEST_IN_PROGRESS []');
+    }
+
+    /**
+     * Answers of the request limit of the service that the Provider words for the user.
+     *
+     * @return array<string, array{0: int, 1: string, 2: string}>
+     */
+    public static function provider_worded_refusals(): array {
+        return [
+            'license over its site limit' => [429, 'request_site_limit_reached', 'request_site_limit_reached'],
+            'request counter unavailable' => [503, 'request_limit_unavailable', 'request_limit_unavailable'],
+            'counter unavailable of the course service' => [503, 'Request limit unavailable', 'request_limit_unavailable'],
+            'signature not accepted' => [401, 'request_signature_invalid', 'request_signature_invalid'],
+        ];
+    }
+
+    /**
+     * These refusals are told to the user with the message of the Provider, not as a generic service error.
+     *
+     * @dataProvider provider_worded_refusals
+     * @param int $httpcode HTTP status.
+     * @param string $detail Detail the service sends.
+     * @param string $providerstring String of the Provider with the message.
+     */
+    public function test_a_provider_worded_refusal_is_told_with_the_provider_message(
+        int $httpcode,
+        string $detail,
+        string $providerstring
+    ): void {
+        $this->require_request_limit();
+        $classified = handler::classify_response($httpcode, 0, json_encode(['detail' => $detail]));
+
+        $this->assertSame([
+            'type' => 'notice',
+            'message' => get_string($providerstring, 'aiprovider_datacurso'),
+        ], $classified);
+        $this->assertDebuggingCalled();
+    }
+
+    /**
+     * The text the service sends in its answer is shown when it is the one the Provider words.
+     */
+    public function test_a_provider_worded_refusal_shows_the_message_of_the_answer(): void {
+        $this->require_request_limit();
+        $body = json_encode([
+            'detail' => 'request_site_limit_reached',
+            'message' => ['string_id' => 'request_site_limit_reached', 'string' => 'Site limit'],
+        ]);
+
+        $classified = handler::classify_response(429, 0, $body);
+        $this->resetDebugging();
+
+        $this->assertSame(get_string('request_site_limit_reached', 'aiprovider_datacurso'), $classified['message']);
+    }
+
+    /**
+     * A 429 with another body, a body that is not JSON and a 503 stay a generic service error.
+     *
+     * @dataProvider unrecognised_refusals
+     * @param int $httpcode HTTP status.
+     * @param string $body Response body.
+     */
+    public function test_other_refusals_stay_a_generic_error(int $httpcode, string $body): void {
+        $this->require_request_limit();
+        $classified = handler::classify_response($httpcode, 0, $body);
+
+        $this->assertSame(['type' => 'error', 'error' => 'ai_api_error'], $classified);
+        $this->assertDebuggingCalled();
+    }
+
+    /**
+     * Responses that are not a request limit refusal.
+     *
+     * @return array
+     */
+    public static function unrecognised_refusals(): array {
+        return [
+            '429 with another detail' => [429, '{"detail":"something_else"}'],
+            '429 with a body that is not JSON' => [429, 'Too Many Requests'],
+            '429 with an empty body' => [429, ''],
+            '503 of a gateway' => [503, '{"detail":"upstream_failed"}'],
+            '401 with another detail' => [401, '{"detail":"invalid_token"}'],
+        ];
+    }
+
+    /**
+     * A reset time that is not within the next 24 hours is not shown to the user.
+     *
+     * @dataProvider hostile_reset_times_provider
+     * @param string $resetatjson JSON text of the reset_at value.
+     */
+    public function test_an_out_of_range_reset_time_is_not_shown(string $resetatjson): void {
+        $this->require_request_limit();
+        $limit = '{"detail":"request_limit_exceeded","reset_at":' . $resetatjson . '}';
+        $old = '{"detail":"rate_limit_exceeded","reset_at":' . $resetatjson . '}';
+        $expected = get_string('error_ratelimit_exceeded_later', 'local_dttutor');
+
+        $fromlimit = handler::classify_response(429, 0, $limit);
+        $fromold = handler::classify_response(403, 0, $old);
+        $this->resetDebugging();
+
+        $this->assertSame($expected, $this->user_facing_text($fromlimit));
+        $this->assertSame($expected, $this->user_facing_text($fromold));
+    }
+
+    /**
+     * Reset times that must be discarded.
+     *
+     * @return array
+     */
+    public static function hostile_reset_times_provider(): array {
+        return [
+            'PHP_INT_MAX' => ['9223372036854775807'],
+            'float 1e30' => ['1e30'],
+            'eleven digits' => ['99999999999'],
+            'past' => ['1000000000'],
+            'text' => ['"tomorrow"'],
+        ];
+    }
+
+    /**
+     * A reset time within the next 24 hours is shown.
+     */
+    public function test_a_reset_time_inside_one_day_is_shown(): void {
+        $this->require_request_limit();
+        $resetat = time() + 3600;
+        $body = json_encode(['detail' => 'request_limit_exceeded', 'reset_at' => $resetat]);
+
+        $classified = handler::classify_response(429, 0, $body);
+        $this->resetDebugging();
+
+        $this->assertStringContainsString(
+            \aiprovider_datacurso\local\reset_time::format($resetat),
+            $this->user_facing_text($classified)
+        );
     }
 }
