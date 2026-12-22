@@ -16,29 +16,25 @@ Feature: Daily quota of questions to the tutor
       | user     | course | role    |
       | student1 | C1     | student |
       | student2 | C1     | student |
-    # The service addresses point to a closed local port: nothing leaves the test site.
     And the following config values are set as admin:
-      | enabled          | 1                  | local_dttutor        |
-      | maxdailymessages | 1                  | local_dttutor        |
-      | devservicesurl   | http://127.0.0.1:9 | aiprovider_datacurso |
-      | devservicesurleu | http://127.0.0.1:9 | aiprovider_datacurso |
+      | enabled | 1 | local_dttutor |
     And the following "local_dttutor > ai providers" exist:
       | enabled |
       | 1       |
+    # A stub of the AI service served by this test site answers: nothing leaves it.
+    And the tutor is served by the local AI service stub
     And the following "local_dttutor > course settings" exist:
       | course | enabled |
       | C1     | 1       |
 
-  Scenario: The question over the quota is refused and a second account is not affected
-    Given I am on the "Course 1" course page logged in as "student1"
+  Scenario: The question over the quota is refused and a second account is still answered
+    Given the following config values are set as admin:
+      | maxdailymessages | 1 | local_dttutor |
+    And I am on the "Course 1" course page logged in as "student1"
     And I click on "[data-action='tutor-ia-toggle']" "css_element"
     And I set the field with xpath "//textarea[@data-region='tutor-ia-input']" to "First question"
     And I click on "[data-action='send-message']" "css_element"
-    # The first question is inside the quota: whatever its outcome, it is not refused for the quota.
-    And ".tutor-ia-error-modal" "css_element" should exist
-    And I should not see "You have reached today's limit"
-    And I reload the page
-    And I click on "[data-action='tutor-ia-toggle']" "css_element"
+    And I should see "Answer from the test service." in the "[data-region='tutor-ia-messages']" "css_element"
     When I set the field with xpath "//textarea[@data-region='tutor-ia-input']" to "Second question"
     And I click on "[data-action='send-message']" "css_element"
     Then I should see "You have reached today's limit of 1 questions to the tutor in this course." in the ".tutor-ia-error-modal" "css_element"
@@ -47,5 +43,17 @@ Feature: Daily quota of questions to the tutor
     And I click on "[data-action='tutor-ia-toggle']" "css_element"
     And I set the field with xpath "//textarea[@data-region='tutor-ia-input']" to "My first question"
     And I click on "[data-action='send-message']" "css_element"
-    And ".tutor-ia-error-modal" "css_element" should exist
-    And I should not see "You have reached today's limit"
+    And I should see "Answer from the test service." in the "[data-region='tutor-ia-messages']" "css_element"
+    And ".tutor-ia-error-modal" "css_element" should not exist
+
+  Scenario: The message over the cap of a conversation is refused
+    Given the following config values are set as admin:
+      | maxconversationmessages | 1 | local_dttutor |
+    And I am on the "Course 1" course page logged in as "student1"
+    And I click on "[data-action='tutor-ia-toggle']" "css_element"
+    And I set the field with xpath "//textarea[@data-region='tutor-ia-input']" to "First question"
+    And I click on "[data-action='send-message']" "css_element"
+    And I should see "Answer from the test service." in the "[data-region='tutor-ia-messages']" "css_element"
+    When I set the field with xpath "//textarea[@data-region='tutor-ia-input']" to "Second question"
+    And I click on "[data-action='send-message']" "css_element"
+    Then I should see "This conversation has reached its limit of 1 messages." in the ".tutor-ia-error-modal" "css_element"
