@@ -177,6 +177,17 @@ if ($hassiteconfig) {
         )
     );
 
+    // Cumulative quota per user, course and day, reserved before the service is contacted (DTT-SEC-006-R1).
+    $settings->add(
+        new admin_setting_configtext(
+            'local_dttutor/maxdailymessages',
+            get_string('maxdailymessages_setting', 'local_dttutor'),
+            get_string('maxdailymessages_setting_desc', 'local_dttutor'),
+            \local_dttutor\proxy\daily_quota::DEFAULT_MAX_MESSAGES,
+            PARAM_INT
+        )
+    );
+
     // Send the student's own grades to the AI service (opt-in, data minimisation).
     $settings->add(
         new admin_setting_configcheckbox(

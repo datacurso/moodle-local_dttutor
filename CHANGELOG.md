@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Daily quota of questions per user and course** (DTT-SEC-006-R1): new setting *Questions per user, course and day* (default 100; `0` accepts no question; an empty or invalid value applies the default; there is no unlimited value). Each question is reserved under a Moodle lock before the AI service is contacted, counts even when its answer fails, and is refused when the counter cannot be checked. The day is the calendar day of the site time zone. Deleting a conversation gives no question back. Tests: `tests/proxy/daily_quota_test.php`, `tests/behat/daily_quota.feature`
+
 
 ## [2.0.17] - 2026-12-18
 

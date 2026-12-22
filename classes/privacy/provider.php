@@ -28,6 +28,7 @@ use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 use local_dttutor\local\cached_text;
 use local_dttutor\local\conversation_export;
+use local_dttutor\proxy\daily_quota;
 use local_dttutor\session_store;
 
 /**
@@ -59,6 +60,12 @@ class provider implements core_userlist_provider, metadata_provider, plugin_prov
             'timemodified' => 'privacy:metadata:local_dttutor_session:timemodified',
             'userid' => 'privacy:metadata:local_dttutor_session:userid',
         ], 'privacy:metadata:local_dttutor_session');
+
+        // The questions each user asked today in each course, one row per user and course.
+        $collection->add_database_table('config_plugins', [
+            'name' => 'privacy:metadata:config_plugins:name',
+            'value' => 'privacy:metadata:config_plugins:value',
+        ], 'privacy:metadata:config_plugins');
 
         // A deletion the AI service failed to confirm waits in the queue of ad hoc tasks of Moodle
         // until the service confirms it. It names no user for the deletion of a single session,
@@ -220,6 +227,7 @@ class provider implements core_userlist_provider, metadata_provider, plugin_prov
 
         // First the text cached from the course, which does not depend on the service (DTT-PRIV-005).
         cached_text::forget_course($courseid);
+        daily_quota::forget(null, $courseid);
 
         // The service is asked for the whole course first, so the conversations that were
         // never registered here go with it; the stored handles are then only deleted locally.
@@ -240,6 +248,7 @@ class provider implements core_userlist_provider, metadata_provider, plugin_prov
             }
             $params = ['courseid' => (int)$context->instanceid, 'userid' => $userid];
             cached_text::forget_users_in_course($params['courseid'], [$userid]);
+            daily_quota::forget($userid, $params['courseid']);
 
             $remote = session_store::purge_remote_conversations($userid, $params['courseid']);
             session_store::purge('courseid = :courseid AND userid = :userid', $params, $remote === null);
@@ -266,6 +275,7 @@ class provider implements core_userlist_provider, metadata_provider, plugin_prov
 
         $remote = true;
         foreach ($userids as $userid) {
+            daily_quota::forget((int)$userid, $params['courseid']);
             $remote = session_store::purge_remote_conversations((int)$userid, $params['courseid']) !== null && $remote;
         }
 

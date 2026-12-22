@@ -154,14 +154,19 @@ for ($i = count($messages) - 1; $i >= 0; $i--) {
 // share that belongs to the model. See SYS-E2E-005 of the definition document.
 $timing = new \local_dttutor\local\response_time();
 
-$sessionid = null;
-$startfailure = null;
-try {
+// The gate reserves the question in the daily quota of the user in this course before anything is
+// asked of the service, and only then starts the conversation.
+//
+// The answer does not go through the AI Provider, which counts only the start of the conversation
+// (DTT-SEC-006-R1). It is therefore requested only in a conversation this user started through that
+// counted path, and only while the conversation has messages left. A refusal ends here with the
+// message for the user.
+$knownanswers = [];
+$startsession = function () use (&$tutoriaapi, &$knownanswers, $resetsession, $courseid, $cmid, $USER): ?string {
     $tutoriaapi = new tutoria_api();
 
     // The answers of the session about to be replaced, read before it is deleted: only those may
     // be written back as answers of the tutor. Unreadable, no answer is trusted.
-    $knownanswers = [];
     if ($resetsession) {
         $previous = session_store::get_remote_session_id((int)$USER->id, $courseid, $cmid);
         if ($previous !== null) {
@@ -177,16 +182,10 @@ try {
     $session = $resetsession ?
         $tutoriaapi->reset_session_v2($courseid, $USER->id, $cmid) :
         $tutoriaapi->start_session_v2($courseid, $USER->id, $cmid);
-    $sessionid = isset($session['session_id']) ? (string)$session['session_id'] : null;
-} catch (\Throwable $e) {
-    $startfailure = $e;
-}
+    return isset($session['session_id']) ? (string)$session['session_id'] : null;
+};
 
-// The answer does not go through the AI Provider, which counts only the start of the conversation
-// (DTT-SEC-006-R1). It is therefore requested only in a conversation this user started through that
-// counted path, and only while the conversation has messages left. A start refused by the limit
-// ends here with the message and the time to try again; nothing is asked of the service.
-$refusal = conversation_gate::admit((int)$USER->id, $courseid, $cmid, $sessionid, $startfailure);
+['refusal' => $refusal, 'sessionid' => $sessionid] = conversation_gate::open((int)$USER->id, $courseid, $cmid, $startsession);
 if ($refusal !== null) {
     http_response_code($refusal['status']);
     header('Content-Type: application/json');
