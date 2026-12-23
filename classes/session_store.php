@@ -50,9 +50,7 @@ class session_store {
         $existing = $DB->get_record(self::TABLE, $conditions);
 
         if ($existing) {
-            $existing->remotesessionid = $remotesessionid;
-            $existing->timemodified = $now;
-            $DB->update_record(self::TABLE, $existing);
+            self::replace_handle($existing, $remotesessionid, $now);
             return;
         }
 
@@ -71,9 +69,26 @@ class session_store {
             if (!$existing) {
                 throw $e;
             }
-            $existing->remotesessionid = $remotesessionid;
-            $existing->timemodified = $now;
-            $DB->update_record(self::TABLE, $existing);
+            self::replace_handle($existing, $remotesessionid, $now);
+        }
+    }
+
+    /**
+     * Point a stored row at a new remote handle and forget the message counter of the handle it replaces.
+     *
+     * @param \stdClass $existing Stored row.
+     * @param string $remotesessionid New session identifier in the Datacurso AI service.
+     * @param int $now Time of the change.
+     */
+    private static function replace_handle(\stdClass $existing, string $remotesessionid, int $now): void {
+        global $DB;
+
+        $previous = (string)$existing->remotesessionid;
+        $existing->remotesessionid = $remotesessionid;
+        $existing->timemodified = $now;
+        $DB->update_record(self::TABLE, $existing);
+        if ($previous !== $remotesessionid) {
+            \local_dttutor\proxy\conversation_gate::forget($previous);
         }
     }
 
@@ -116,6 +131,7 @@ class session_store {
     public static function forget(string $remotesessionid): void {
         global $DB;
         $DB->delete_records(self::TABLE, ['remotesessionid' => $remotesessionid]);
+        \local_dttutor\proxy\conversation_gate::forget($remotesessionid);
     }
 
     /**
@@ -174,7 +190,8 @@ class session_store {
             return null;
         }
 
-        return (int)($response['deleted_sessions'] ?? 0);
+        // Confirmed by tutoria_api::purge_conversations(), which refuses any answer that is not.
+        return (int)$response['deleted_sessions'];
     }
 
     /**
@@ -202,6 +219,7 @@ class session_store {
 
         if (!$deleteremote) {
             $DB->delete_records_select(self::TABLE, $select, $params);
+            self::forget_counters($rows);
             return;
         }
 
@@ -227,5 +245,17 @@ class session_store {
         }
 
         $DB->delete_records_select(self::TABLE, $select, $params);
+        self::forget_counters($rows);
+    }
+
+    /**
+     * Forget the message counters of sessions whose rows were deleted.
+     *
+     * @param \stdClass[] $rows Deleted rows, each with its remotesessionid.
+     */
+    private static function forget_counters(array $rows): void {
+        foreach ($rows as $row) {
+            \local_dttutor\proxy\conversation_gate::forget((string)$row->remotesessionid);
+        }
     }
 }

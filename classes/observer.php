@@ -35,6 +35,7 @@ class observer {
     public static function course_deleted(\core\event\course_deleted $event): void {
         $courseid = (int)$event->objectid;
         course_config::delete($courseid);
+        proxy\daily_quota::forget($courseid);
         // Nothing of the course ever reached the service: do not ask it, do not log a failure.
         if (!session_store::has_sessions(null, $courseid)) {
             return;

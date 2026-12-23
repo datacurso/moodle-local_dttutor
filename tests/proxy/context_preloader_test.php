@@ -94,6 +94,34 @@ final class context_preloader_test extends \advanced_testcase {
     }
 
     /**
+     * Switching the course material off applies to the next question, not when the cache expires.
+     */
+    public function test_a_change_of_the_material_settings_applies_at_once(): void {
+        $this->resetAfterTest();
+        $generator = $this->getDataGenerator();
+        $course = $generator->create_course();
+        $generator->create_module('page', [
+            'course' => $course->id, 'name' => 'A page', 'content' => 'Chlorophyll absorbs light',
+        ]);
+        $student = $generator->create_and_enrol($course, 'student');
+
+        set_config('include_content', 1, 'local_dttutor');
+        $this->assertStringContainsString('Chlorophyll', context_preloader::build($course->id, (int)$student->id));
+
+        set_config('include_content', 0, 'local_dttutor');
+        $this->assertStringNotContainsString('Chlorophyll', context_preloader::build($course->id, (int)$student->id));
+
+        set_config('include_content', 1, 'local_dttutor');
+        $this->assertStringContainsString('Chlorophyll', context_preloader::build($course->id, (int)$student->id));
+
+        set_config('content_chars_per_activity', 5, 'local_dttutor');
+        $this->assertStringNotContainsString(
+            'Chlorophyll absorbs',
+            context_preloader::build($course->id, (int)$student->id)
+        );
+    }
+
+    /**
      * A course with one assignment due on a known date and an enrolled student.
      *
      * @return array{0: \stdClass, 1: \stdClass, 2: \stdClass} Course, student and assignment.

@@ -42,6 +42,9 @@ final class fake_ai_client implements ai_client {
     /** @var array<int, array|\Throwable> Responses (or exceptions to throw) handed out one per request. */
     public array $responses = [];
 
+    /** @var array Response handed out once the queue is empty. */
+    public array $defaultresponse = [];
+
     /** @var array<int, array{method: string, path: string, body: array}> Requests received, in order. */
     public array $calls = [];
 
@@ -98,7 +101,7 @@ final class fake_ai_client implements ai_client {
      */
     public function request(string $method, string $path, array $body = []): ?array {
         $this->calls[] = ['method' => $method, 'path' => $path, 'body' => $body];
-        $response = array_shift($this->responses) ?? [];
+        $response = array_shift($this->responses) ?? $this->defaultresponse;
         if ($response instanceof \Throwable) {
             throw $response;
         }
@@ -148,6 +151,16 @@ final class fake_ai_client implements ai_client {
      */
     public function get_site_id(): string {
         return 'fake-site';
+    }
+
+    /**
+     * Deterministic stand-in for the provider pseudonym: 32 hex characters that are not the id.
+     *
+     * @param int $userid Moodle user id.
+     * @return string
+     */
+    public function pseudonymise_userid(int $userid): string {
+        return substr(hash('sha256', 'fake-pseudonym:' . $userid), 0, 32);
     }
 
     /**

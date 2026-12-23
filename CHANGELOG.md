@@ -5,6 +5,42 @@ All notable changes to the Tutor-IA plugin (local_dttutor) will be documented in
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.18] - 2026-12-23
+
+**Compatibility note:** This version is compatible from **Moodle 5.0** to **Moodle 5.3**.
+
+Requires `aiprovider_datacurso` 2.2.0 (2026110900) or later. Brings the changes of 2.0.17 (Moodle 4.5) to Moodle 5.x; what differs is listed under *Changed*.
+
+### Changed
+
+- **The chat works with the providers of Moodle 5.x that do not sign the requests** (up to 2.5.0): the signature, the words of the refusals and the wording of the time to try again are taken from the provider when it has them (`\local_dttutor\local\provider_support`). Without them the question travels unsigned, the time is written as a date and the refusals use the strings of this plugin. Tests: `tests/proxy/handler_test.php`, `tests/proxy/handler_failures_test.php`
+- **A conversation start refused with a plain HTTP 429 is told as the limit** and no longer as a generic error. Test: `tests/proxy/conversation_gate_test.php`
+- **First release for Moodle 5.0 to 5.3 on its own branch** (`MOODLE_503_STABLE`): requires Moodle 5.0; Moodle 4.5 stays on `MOODLE_405_STABLE`
+- Known limitation: the AI service counts the questions of a site whose provider does not sign with a general limit of 10 per user and hour, below the limits of this plugin
+
+### Privacy
+
+- **DTT-PRIV-006 stays open**: the MindFree finding asks to verify the retention and the location of the downstream model provider, which no code of this plugin can show; it needs the public contract of the Datacurso service. The two entries below do not close it. They are privacy improvements of this plugin, listed here without a finding code.
+- **The real Moodle user id no longer leaves the site**: the streamed chat answer is requested through a connection of the tutor itself, outside the AI provider, and it carried the real user id as `userid`; opening a session sent the real id as `user_id` next to the pseudonym. Both now carry only the pseudonym of the AI provider (`ai_client::pseudonymise_userid()`, the same value the provider puts in every other request), and `user_id` is no longer sent. The service reads both fields as opaque text. The privacy declaration of `userid` now says it is a pseudonym. Tests: `tests/proxy/handler_test.php`, `tests/httpclient/tutoria_api_test.php`
+- **A deletion at the service is verified and leaves a receipt**: any successful answer to the purge of conversations counted as a completed deletion. It now needs `deleted: true` and the number of conversations and messages removed; otherwise the deletion stays pending and is retried. A confirmed deletion records the event `\local_dttutor\event\conversations_purged` with the scope and the counts, without naming the person. Tests: `tests/purge_conversations_test.php`
+
+### Fixed
+
+- **The floating button closes the chat again**: the open panel covered the button, although it was labelled as the one that closes it. It now steps aside, next to the panel, when the panel would cover it. On a narrow screen, where there is no room beside the panel, it is hidden and the panel is closed with its own button. Test: `tests/behat/tutor_panel.feature`
+- **The chat keeps working after a refused question**: when the server refused a question (one already in progress, daily quota, messages of the conversation, limits of the service), the chat showed the notice but stayed waiting for an answer, so sending another question or starting a new conversation did nothing until the page was reloaded. Test: `tests/behat/daily_quota.feature`
+- **A change in the course material settings applies to the next question**: the block of course knowledge kept for each user was reused for up to 24 hours after switching off *Include course content*, so the material kept travelling to the AI service. The block is now rebuilt when any setting that decides its content changes.
+- The tutor no longer has a fixed English sentence to say that something is not available, which it repeated to students writing in other languages.
+- **A conversation start is no longer counted again after the Moodle cache is purged or expires**: the conversation Moodle stored is taken up again when the AI service still has it. Resetting a conversation also deletes the stored one when the cache no longer holds it. Tests: `tests/httpclient/tutoria_api_test.php`
+- **The chat shows the message of the AI Provider for the other refusals of the request limit**: a license over its site limit (429 `request_site_limit_reached`), a request counter that could not decide (503 `request_limit_unavailable`) and a signature that was not accepted (401 `request_signature_invalid`) are told to the user with the message of the Provider, in the language of the user, instead of the generic error; a conversation that cannot start for one of these reasons is refused with the same message (`handler_failures_test`, `conversation_gate_test`)
+- **The streaming message is signed when the provider can sign**: with a provider that signs (none of Moodle 5.x up to 2.5.0), the request of the chat is signed by the AI Provider (token over the exact bytes of the body, `X-Request-Id`, identity of this plugin), so the service no longer answers 401 `request_signature_invalid` (`handler_test`)
+- **The chat shows the notice of the request limit of the service**: a 429 `request_limit_exceeded` shows the time to try again and `request_in_progress` asks to wait for the previous answer, instead of the generic error. The time to try again is shown only when it is within the next 24 hours, and a conversation that cannot start because a request is still running is told apart from a limit reached. The user id sent with each message is now the pseudonym of the AI Provider, not the Moodle user id (`handler_failures_test`, `conversation_gate_test`, `handler_test`)
+
+### Security
+
+- **Daily quota of questions per user and course** (DTT-SEC-006-R1): new setting *Questions per user, course and day* (default 100; `0` accepts no question; an empty or invalid value applies the default; there is no unlimited value). Each question is reserved under a Moodle lock before the AI service is contacted, counts even when its answer fails, and is refused when the counter cannot be checked. The day is the calendar day of the site time zone. Deleting a conversation gives no question back. The counter is a user preference per course, exported and deleted by privacy requests. Tests: `tests/proxy/daily_quota_test.php`, `tests/behat/daily_quota.feature`
+- **The per-conversation message cap no longer fails open or resets on a cache purge**: the counter moved from the application cache to a database row (`config_plugins`, read and written directly) updated under a Moodle lock; when the lock or the row cannot be used the message is refused. Tests: `tests/proxy/conversation_gate_test.php`
+- **The request limit of the suite also covers the answers of the tutor (DTT-SEC-006-R1)**: the Datacurso AI Provider now counts the start of a conversation (`/chat/start/v2`, 10 per user per day by default), but the answer goes through the chat proxy with its own request, outside the provider, and the proxy went on answering when the start failed. `\local_dttutor\proxy\conversation_gate` now decides, before the answer is requested: a start refused by the limit is refused to the user (HTTP 429 with the message and the time to try again, shown by the chat as before); a question is only answered in the conversation Moodle stored for that user, course and module after an accepted start, and a failed start no longer lets the answer through; and each conversation accepts a bounded number of messages (new setting *Messages per conversation*, 30 by default, `0` for no cap). Nothing errors when the administrator configured nothing. Tests: `tests/proxy/conversation_gate_test.php`
+
 ## [2.0.16] - 2026-11-09
 
 ### Security
