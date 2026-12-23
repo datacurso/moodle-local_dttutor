@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The floating button closes the chat again**: the open panel covered the button, although it was labelled as the one that closes it. It now steps aside, next to the panel, when the panel would cover it. On a narrow screen, where there is no room beside the panel, it is hidden and the panel is closed with its own button. Test: `tests/behat/tutor_panel.feature`
+- **The chat keeps working after a refused question**: when the server refused a question (one already in progress, daily quota, messages of the conversation, limits of the service), the chat showed the notice but stayed waiting for an answer, so sending another question or starting a new conversation did nothing until the page was reloaded. Test: `tests/behat/daily_quota.feature`
 - **A change in the course material settings applies to the next question**: the block of course knowledge kept for each user was reused for up to 24 hours after switching off *Include course content*, so the material kept travelling to the AI service. The block is now rebuilt when any setting that decides its content changes.
 - The tutor no longer has a fixed English sentence to say that something is not available, which it repeated to students writing in other languages.
 - **A conversation start is no longer counted again after the Moodle cache is purged or expires**: the conversation Moodle stored is taken up again when the AI service still has it. Resetting a conversation also deletes the stored one when the cache no longer holds it. Tests: `tests/httpclient/tutoria_api_test.php`

@@ -46,7 +46,7 @@ Feature: Daily quota of questions to the tutor
     And I should see "Answer from the test service." in the "[data-region='tutor-ia-messages']" "css_element"
     And ".tutor-ia-error-modal" "css_element" should not exist
 
-  Scenario: The message over the cap of a conversation is refused
+  Scenario: The message over the cap of a conversation is refused and a new conversation is answered
     Given the following config values are set as admin:
       | maxconversationmessages | 1 | local_dttutor |
     And I am on the "Course 1" course page logged in as "student1"
@@ -57,3 +57,10 @@ Feature: Daily quota of questions to the tutor
     When I set the field with xpath "//textarea[@data-region='tutor-ia-input']" to "Second question"
     And I click on "[data-action='send-message']" "css_element"
     Then I should see "This conversation has reached its limit of 1 messages." in the ".tutor-ia-error-modal" "css_element"
+    # The refusal leaves the chat ready: the new conversation it asks for can be started and used.
+    And I click on "Close" "button" in the ".modal.show" "css_element"
+    And I click on "[data-action='new-conversation']" "css_element"
+    And I should not see "First question" in the "[data-region='tutor-ia-messages']" "css_element"
+    And I set the field with xpath "//textarea[@data-region='tutor-ia-input']" to "Third question"
+    And I click on "[data-action='send-message']" "css_element"
+    And I should see "Answer from the test service." in the "[data-region='tutor-ia-messages']" "css_element"

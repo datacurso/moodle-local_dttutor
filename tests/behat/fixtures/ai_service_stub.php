@@ -47,6 +47,10 @@ $answers = [
     '/chat/history' => ['success' => true, 'session_id' => '', 'total_messages' => 0, 'messages' => [],
         'pagination' => ['limit' => 20, 'offset' => 0, 'has_more' => false]],
 ];
+if (str_starts_with($path, '/chat/session/')) {
+    // Deletion of one conversation, asked for when a new one is started.
+    $answers[$path] = ['deleted' => true];
+}
 if (!isset($answers[$path])) {
     http_response_code(404);
 }
