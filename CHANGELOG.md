@@ -5,11 +5,19 @@ All notable changes to the Tutor-IA plugin (local_dttutor) will be documented in
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.17] - 2026-12-23
 
-### Security
+**Compatibility note:** This version is compatible only with **Moodle 4.5**.
 
-- **Daily quota of questions per user and course** (DTT-SEC-006-R1): new setting *Questions per user, course and day* (default 100; `0` accepts no question; an empty or invalid value applies the default; there is no unlimited value). Each question is reserved under a Moodle lock before the AI service is contacted, counts even when its answer fails, and is refused when the counter cannot be checked. The day is the calendar day of the site time zone. Deleting a conversation gives no question back. The counter is a user preference per course, exported and deleted by privacy requests. Tests: `tests/proxy/daily_quota_test.php`, `tests/behat/daily_quota.feature`
+Request limit v2, privacy fixes and clearer messages when the AI usage limit is reached. The AI provider now words the refusals in plain language and tells the moment to try again as "today at 9:03 PM", "tomorrow at 8:00 AM" or "on Monday 21 December at 8:00 AM", in the time zone and language of the user, without the year.
+
+The limit messages of the tutor use the provider helper for the moment to try again (requires the provider 2026121800), and the message for a counter that cannot be checked uses the new wording.
+
+### Privacy
+
+- **DTT-PRIV-006 stays open**: the MindFree finding asks to verify the retention and the location of the downstream model provider, which no code of this plugin can show; it needs the public contract of the Datacurso service. The two entries below do not close it. They are privacy improvements of this plugin, listed here without a finding code.
+- **The real Moodle user id no longer leaves the site**: the streamed chat answer is requested through a connection of the tutor itself, outside the AI provider, and it carried the real user id as `userid`; opening a session sent the real id as `user_id` next to the pseudonym. Both now carry only the pseudonym of the AI provider (`ai_client::pseudonymise_userid()`, the same value the provider puts in every other request), and `user_id` is no longer sent. The service reads both fields as opaque text. The privacy declaration of `userid` now says it is a pseudonym. Tests: `tests/proxy/handler_test.php`, `tests/httpclient/tutoria_api_test.php`
+- **A deletion at the service is verified and leaves a receipt**: any successful answer to the purge of conversations counted as a completed deletion. It now needs `deleted: true` and the number of conversations and messages removed; otherwise the deletion stays pending and is retried. A confirmed deletion records the event `\local_dttutor\event\conversations_purged` with the scope and the counts, without naming the person. Tests: `tests/purge_conversations_test.php`
 
 ### Fixed
 
@@ -18,29 +26,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A change in the course material settings applies to the next question**: the block of course knowledge kept for each user was reused for up to 24 hours after switching off *Include course content*, so the material kept travelling to the AI service. The block is now rebuilt when any setting that decides its content changes.
 - The tutor no longer has a fixed English sentence to say that something is not available, which it repeated to students writing in other languages.
 - **A conversation start is no longer counted again after the Moodle cache is purged or expires**: the conversation Moodle stored is taken up again when the AI service still has it. Resetting a conversation also deletes the stored one when the cache no longer holds it. Tests: `tests/httpclient/tutoria_api_test.php`
-
-
-## [2.0.17] - 2026-12-18
-
-Request limit v2, privacy fixes and clearer messages when the AI usage limit is reached. The AI provider now words the refusals in plain language and tells the moment to try again as "today at 9:03 PM", "tomorrow at 8:00 AM" or "on Monday 21 December at 8:00 AM", in the time zone and language of the user, without the year.
-
-The limit messages of the tutor use the provider helper for the moment to try again (requires the provider 2026121800), and the message for a counter that cannot be checked uses the new wording.
-
-### Privacy
-- **DTT-PRIV-006 stays open**: the MindFree finding asks to verify the retention and the location of the downstream model provider, which no code of this plugin can show; it needs the public contract of the Datacurso service. The two entries below do not close it. They are privacy improvements of this plugin, listed here without a finding code.
-- **The real Moodle user id no longer leaves the site**: the streamed chat answer is requested through a connection of the tutor itself, outside the AI provider, and it carried the real user id as `userid`; opening a session sent the real id as `user_id` next to the pseudonym. Both now carry only the pseudonym of the AI provider (`ai_client::pseudonymise_userid()`, the same value the provider puts in every other request), and `user_id` is no longer sent. The service reads both fields as opaque text. The privacy declaration of `userid` now says it is a pseudonym. Tests: `tests/proxy/handler_test.php`, `tests/httpclient/tutoria_api_test.php`
-- **A deletion at the service is verified and leaves a receipt**: any successful answer to the purge of conversations counted as a completed deletion. It now needs `deleted: true` and the number of conversations and messages removed; otherwise the deletion stays pending and is retried. A confirmed deletion records the event `\local_dttutor\event\conversations_purged` with the scope and the counts, without naming the person. Tests: `tests/purge_conversations_test.php`
-
-### Fixed
-
 - **The chat shows the message of the AI Provider for the other refusals of the request limit**: a license over its site limit (429 `request_site_limit_reached`), a request counter that could not decide (503 `request_limit_unavailable`) and a signature that was not accepted (401 `request_signature_invalid`) are told to the user with the message of the Provider, in the language of the user, instead of the generic error; a conversation that cannot start for one of these reasons is refused with the same message (`handler_failures_test`, `conversation_gate_test`)
 - **The streaming message is signed**: the request of the chat is now signed by the AI Provider (token over the exact bytes of the body, `X-Request-Id`, identity of this plugin), so the service no longer answers 401 `request_signature_invalid` (`handler_test`)
 - **The chat shows the notice of the request limit of the service**: a 429 `request_limit_exceeded` shows the time to try again and `request_in_progress` asks to wait for the previous answer, instead of the generic error. The time to try again is shown only when it is within the next 24 hours, and a conversation that cannot start because a request is still running is told apart from a limit reached. The user id sent with each message is now the pseudonym of the AI Provider, not the Moodle user id (`handler_failures_test`, `conversation_gate_test`, `handler_test`)
 
 ### Security
 
+- **Daily quota of questions per user and course** (DTT-SEC-006-R1): new setting *Questions per user, course and day* (default 100; `0` accepts no question; an empty or invalid value applies the default; there is no unlimited value). Each question is reserved under a Moodle lock before the AI service is contacted, counts even when its answer fails, and is refused when the counter cannot be checked. The day is the calendar day of the site time zone. Deleting a conversation gives no question back. The counter is a user preference per course, exported and deleted by privacy requests. Tests: `tests/proxy/daily_quota_test.php`, `tests/behat/daily_quota.feature`
 - **The per-conversation message cap no longer fails open or resets on a cache purge**: the counter moved from the application cache to a database row (`config_plugins`, read and written directly) updated under a Moodle lock; when the lock or the row cannot be used the message is refused. Tests: `tests/proxy/conversation_gate_test.php`
 - **The request limit of the suite also covers the answers of the tutor (DTT-SEC-006-R1)**: the Datacurso AI Provider now counts the start of a conversation (`/chat/start/v2`, 10 per user per day by default), but the answer goes through the chat proxy with its own request, outside the provider, and the proxy went on answering when the start failed. `\local_dttutor\proxy\conversation_gate` now decides, before the answer is requested: a start refused by the limit is refused to the user (HTTP 429 with the message and the time to try again, shown by the chat as before); a question is only answered in the conversation Moodle stored for that user, course and module after an accepted start, and a failed start no longer lets the answer through; and each conversation accepts a bounded number of messages (new setting *Messages per conversation*, 30 by default, `0` for no cap). Nothing errors when the administrator configured nothing. Tests: `tests/proxy/conversation_gate_test.php`
+
+### Changed
+
+- Declared compatibility narrowed to Moodle 4.5 (`$plugin->supported` is now `[405, 405]`): this version requires `aiprovider_datacurso` 2026121800, which is published only for Moodle 4.5
 
 ## [2.0.16] - 2026-11-09
 
