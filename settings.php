@@ -46,6 +46,16 @@ if ($hassiteconfig) {
         ));
     }
 
+    // Nothing bounds the questions of a user when the request limits of the tutor are off (DTT-SEC-006-R1).
+    $usagelimitwarning = \local_dttutor\local\usage_limit_status::warning();
+    if ($usagelimitwarning !== null) {
+        $settings->add(new admin_setting_description(
+            'local_dttutor/usagelimitwarning',
+            get_string('usage_limit', 'local_dttutor'),
+            html_writer::div($usagelimitwarning, 'alert alert-warning')
+        ));
+    }
+
     // Avatar Selection.
     $settings->add(
         new admin_setting_configcheckbox(
