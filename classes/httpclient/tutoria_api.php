@@ -25,6 +25,7 @@
 namespace local_dttutor\httpclient;
 
 use cache;
+use local_dttutor\event\conversations_purged;
 use local_dttutor\local\pending_deletion;
 use local_dttutor\session_store;
 use moodle_exception;
@@ -110,11 +111,20 @@ class tutoria_api {
             if ($this->cache !== null) {
                 $this->cache->delete($cachekey);
             }
+        } else {
+            // The cache is temporary: after a purge or an expiry the conversation Moodle stored is
+            // taken up again, so its start is not counted a second time against the request limit.
+            $stored = session_store::get_remote_session_id($userid, $courseid, $cmid);
+            if ($stored !== null && $this->is_backend_session_alive($stored)) {
+                $session = ['session_id' => $stored, 'session_ttl_seconds' => DAYSECS];
+                return $this->remember_session($cachekey, $session, $courseid, $userid, $cmid);
+            }
         }
 
         $requestdata = [
             'course_id' => (string) $courseid,
-            'user_id' => (string) $userid,
+            // Only the pseudonym names the user: the real Moodle id never leaves the site.
+            'userid' => $this->client->pseudonymise_userid($userid),
         ];
         if ($cmid !== null) {
             $requestdata['module_id'] = (string) $cmid;
@@ -139,17 +149,21 @@ class tutoria_api {
     public function reset_session_v2(int $courseid, int $userid, ?int $cmid = null): array {
         $cachekey = self::get_session_v2_cache_key($courseid, $userid, $cmid);
 
-        if ($this->cache !== null) {
-            $cached = $this->cache->get($cachekey);
-            if (!empty($cached['session_id'])) {
-                try {
-                    $this->delete_session((string)$cached['session_id']);
-                } catch (\Throwable $e) {
-                    debugging('Failed to delete stale Tutor-IA session: ' . get_class($e), DEBUG_DEVELOPER);
-                }
+        // The stored conversation is replaced too: after a cache purge it is the only reference left,
+        // and leaving it would have the start take it up again.
+        $cached = $this->cache !== null ? $this->cache->get($cachekey) : false;
+        $previous = array_unique(array_filter([
+            (string)($cached['session_id'] ?? ''),
+            (string)session_store::get_remote_session_id($userid, $courseid, $cmid),
+        ]));
+        foreach ($previous as $sessionid) {
+            try {
+                $this->delete_session($sessionid);
+            } catch (\Throwable $e) {
+                debugging('Failed to delete stale Tutor-IA session: ' . get_class($e), DEBUG_DEVELOPER);
             }
-            $this->cache->delete($cachekey);
         }
+        $this->forget_cached_session($courseid, $userid, $cmid);
 
         return $this->start_session_v2($courseid, $userid, $cmid);
     }
@@ -349,7 +363,7 @@ class tutoria_api {
      *                           the user.
      * @return array Response with the number of conversations and messages deleted.
      * @throws \coding_exception If neither a user nor a course is given.
-     * @throws moodle_exception If the request fails.
+     * @throws moodle_exception If the request fails or the service does not confirm the deletion.
      * @since Moodle 4.5
      */
     public function purge_conversations(?int $userid, ?int $courseid = null): array {
@@ -368,7 +382,40 @@ class tutoria_api {
             $payload['course_id'] = (string)$courseid;
         }
 
-        return $this->client->request('POST', '/chat/sessions/purge', $payload) ?? [];
+        $response = $this->client->request('POST', '/chat/sessions/purge', $payload) ?? [];
+
+        // Any successful answer is not a deletion: the service must say that it was carried out
+        // and how much it removed. Otherwise the deletion stays pending and is asked for again.
+        if (!self::is_confirmed_purge($response)) {
+            throw new moodle_exception('error_unexpected', 'local_dttutor');
+        }
+
+        conversations_purged::record(
+            $userid === null ? 'course' : ($courseid === null ? 'user' : 'user_in_course'),
+            $courseid ?? 0,
+            (int)$response['deleted_sessions'],
+            (int)$response['deleted_messages']
+        );
+
+        return $response;
+    }
+
+    /**
+     * Whether the answer to a purge confirms that the deletion was carried out.
+     *
+     * @param array $response Decoded answer of the service.
+     * @return bool
+     */
+    private static function is_confirmed_purge(array $response): bool {
+        if (($response['deleted'] ?? null) !== true) {
+            return false;
+        }
+        foreach (['deleted_sessions', 'deleted_messages'] as $count) {
+            if (!isset($response[$count]) || !is_int($response[$count]) || $response[$count] < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

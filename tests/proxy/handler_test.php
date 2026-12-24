@@ -23,6 +23,7 @@ defined('MOODLE_INTERNAL') || die();
 
 require_once(__DIR__ . '/../fixtures/fake_ai_client.php');
 require_once(__DIR__ . '/../fixtures/provider_exception.php');
+require_once(__DIR__ . '/../fixtures/provider_dependency_trait.php');
 
 /**
  * Tests for the chat proxy streaming handler.
@@ -33,24 +34,29 @@ require_once(__DIR__ . '/../fixtures/provider_exception.php');
  * @covers     \local_dttutor\proxy\handler
  */
 final class handler_test extends \advanced_testcase {
+    use \local_dttutor\fixtures\provider_dependency_trait;
+
     /**
      * MDL-CTR-003: contract of the request sent to the AI service.
      */
     public function test_payload_has_no_tool_definitions(): void {
         $this->resetAfterTest();
+        $pseudonym = (new fake_ai_client())->pseudonymise_userid(42);
         $messages = [
             ['role' => 'system', 'content' => 'You are a tutor.'],
             ['role' => 'user', 'content' => 'Hello'],
         ];
 
-        $payload = handler::build_payload('gemini-2.5-flash', $messages, 42, 'fake-site');
+        $payload = handler::build_payload('gemini-2.5-flash', $messages, $pseudonym, 'fake-site');
 
         $this->assertArrayNotHasKey('tools', $payload);
         $this->assertArrayNotHasKey('tool_choice', $payload);
         $this->assertSame('gemini-2.5-flash', $payload['model']);
         $this->assertSame($messages, $payload['messages']);
         $this->assertTrue($payload['stream']);
-        $this->assertSame('42', $payload['userid']);
+        $this->assertSame($pseudonym, $payload['userid']);
+        $this->assertSame(32, strlen($payload['userid']));
+        $this->assertNotSame('42', $payload['userid']);
         $this->assertSame('fake-site', $payload['site_id']);
         // The service hands the payload on to the model, which rejects any field it does not know.
         $this->assertArrayNotHasKey('tenant_id', $payload);
@@ -62,7 +68,7 @@ final class handler_test extends \advanced_testcase {
     public function test_payload_is_serialisable_without_tool_keys_anywhere(): void {
         $this->resetAfterTest();
 
-        $payload = handler::build_payload('gemini-2.5-flash', [['role' => 'user', 'content' => 'Hi']], 7, 'fake-site');
+        $payload = handler::build_payload('gemini-2.5-flash', [['role' => 'user', 'content' => 'Hi']], 'abc', 'fake-site');
         $json = json_encode($payload);
 
         $this->assertIsString($json);
@@ -142,6 +148,69 @@ final class handler_test extends \advanced_testcase {
     }
 
     /**
+     * The streaming request is signed like any other request of the provider: token over the exact bytes of the body,
+     * request id, and the identity of this plugin.
+     */
+    public function test_the_streaming_request_is_signed_over_its_exact_body(): void {
+        $this->require_request_limit();
+        $this->resetAfterTest();
+        $secret = 'a3f1c0de5b7a49e8b2d64f10c9e87a5d3b6c1f204e8d97ab5c3e1f0a2d4b6c8e';
+        set_config('config_signing_secret', $secret, 'aiprovider_datacurso');
+        $client = new fake_ai_client();
+        $client->set_rate_limit_headers(['X-RateLimit-Enable: 1', 'X-RateLimit-Limit: 20', 'X-RateLimit-WindowSeconds: 3600']);
+        $payload = handler::build_payload('m', [['role' => 'user', 'content' => 'héllo']], 42, 'fake-site');
+        $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
+
+        $url = 'https://ai.example.test/api/provider/chat/completions';
+        $headers = handler::build_signed_headers($client, $url, $body, $payload['userid']);
+
+        $byname = [];
+        foreach ($headers as $line) {
+            [$name, $value] = explode(': ', $line, 2);
+            $byname[$name] = $value;
+        }
+        $claims = (array) \Firebase\JWT\JWT::decode($byname['X-Datacurso-Token'], new \Firebase\JWT\Key($secret, 'HS256'));
+        $this->assertSame('local_dttutor', $claims['cmp']);
+        $this->assertSame('local_dttutor', $byname['X-Plugin-Name']);
+        $this->assertSame('local_dttutor', $byname['X-Service-Id']);
+        $this->assertSame('/api/provider/chat/completions', $claims['p']);
+        $this->assertSame(hash('sha256', $body), $claims['bh']);
+        $this->assertSame($payload['userid'], $claims['sub']);
+        $this->assertSame(hash('sha256', '1|20|3600|'), $claims['rl']);
+        $this->assertSame($claims['jti'], $byname['X-Request-Id']);
+        $this->assertSame('fake-license', $byname['License-Key']);
+    }
+
+    /**
+     * With a provider that does not sign, the streaming request keeps its usual headers and nothing fails.
+     */
+    public function test_the_streaming_request_travels_without_signature_when_the_provider_does_not_sign(): void {
+        if (class_exists(\aiprovider_datacurso\local\request_signer::class)) {
+            $this->markTestSkipped('The installed provider signs the requests.');
+        }
+        $client = new fake_ai_client();
+
+        $headers = handler::build_signed_headers($client, 'https://ai.example.test/x', '{}', 'pseudonym');
+
+        $this->assertSame(handler::build_request_headers($client), $headers);
+        $this->assertContains('License-Key: fake-license', $headers);
+    }
+
+    /**
+     * Without a signing secret the request id is still sent.
+     */
+    public function test_the_streaming_request_always_sends_a_request_id(): void {
+        $this->require_request_limit();
+        $this->resetAfterTest();
+        unset_config('config_signing_secret', 'aiprovider_datacurso');
+
+        $headers = handler::build_signed_headers(new fake_ai_client(), 'https://ai.example.test/x', '{}', '');
+
+        $this->assertNotEmpty(preg_grep('/^X-Request-Id: [0-9a-f]{32}$/', $headers));
+        $this->assertEmpty(preg_grep('/^X-Datacurso-Token:/', $headers));
+    }
+
+    /**
      * MDL-UNIT-006: classifying the answer of the AI service.
      */
     public function test_rate_limited_response_becomes_a_notice_with_the_retry_time(): void {
@@ -150,7 +219,7 @@ final class handler_test extends \advanced_testcase {
 
         $response = handler::classify_response(403, 0, $body);
 
-        $retryat = userdate($resetat, get_string('strftimedatetime', 'langconfig'));
+        $retryat = \local_dttutor\local\provider_support::format_reset_time($resetat);
         $this->assertSame([
             'type' => 'notice',
             'message' => get_string('error_ratelimit_exceeded', 'local_dttutor', $retryat),
@@ -161,12 +230,12 @@ final class handler_test extends \advanced_testcase {
     /**
      * MDL-UNIT-006: classifying the answer of the AI service.
      */
-    public function test_rate_limited_response_without_reset_time_is_a_notice_with_an_empty_retry_time(): void {
+    public function test_rate_limited_response_without_reset_time_is_a_notice_that_says_later(): void {
         $response = handler::classify_response(403, 0, json_encode(['detail' => 'rate_limit_exceeded']));
 
         $this->assertSame([
             'type' => 'notice',
-            'message' => get_string('error_ratelimit_exceeded', 'local_dttutor', ''),
+            'message' => get_string('error_ratelimit_exceeded_later', 'local_dttutor'),
         ], $response);
         $this->assertDebuggingCalled('[local_dttutor] AI_API_RATE_LIMITED {"reset_at":0}');
     }

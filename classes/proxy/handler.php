@@ -30,6 +30,7 @@ namespace local_dttutor\proxy;
 
 use local_dttutor\httpclient\ai_client;
 use local_dttutor\httpclient\client_factory;
+use local_dttutor\local\provider_support;
 
 /**
  * SSE streaming handler.
@@ -157,17 +158,17 @@ class handler {
      *
      * @param  string $model    Model name.
      * @param  array  $messages Conversation messages.
-     * @param  int    $userid   The requesting user's id.
+     * @param  string $userid   Pseudonym of the requesting user, never the Moodle id.
      * @param  string $siteid   Anonymous site identifier, as reported by the AI client.
      * @return array
      */
-    public static function build_payload(string $model, array $messages, int $userid, string $siteid): array {
+    public static function build_payload(string $model, array $messages, string $userid, string $siteid): array {
         return [
             'model'          => $model,
             'messages'       => $messages,
             'stream'         => true,
             'max_tokens'     => 16384,
-            'userid'         => (string)$userid,
+            'userid'         => $userid,
             'site_id'        => $siteid,
             'stream_options' => ['include_usage' => true],
         ];
@@ -192,11 +193,18 @@ class handler {
         $baseurl = rtrim($client->get_base_url(), '/');
         $apiurl  = $baseurl . '/provider/chat/completions';
 
-        $payload = self::build_payload($model, $messages, (int)$USER->id, $client->get_site_id());
+        // This call does not go through the AI provider's request(), so the pseudonym is set here.
+        $payload = self::build_payload(
+            $model,
+            $messages,
+            $client->pseudonymise_userid((int)$USER->id),
+            $client->get_site_id()
+        );
 
         \local_dttutor_log('AI_API_REQUEST', self::summarize_request_for_log($model, $messages));
 
-        $headers = self::build_request_headers($client);
+        $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
+        $headers = self::build_signed_headers($client, $apiurl, $body, (string)$payload['userid']);
 
         $buffer = '';
         $pending = '';
@@ -205,7 +213,7 @@ class handler {
         $ch = curl_init($apiurl);
         curl_setopt_array($ch, [
             CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            CURLOPT_POSTFIELDS     => $body,
             CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_RETURNTRANSFER => false,
             CURLOPT_TIMEOUT        => 180,
@@ -309,6 +317,77 @@ class handler {
     }
 
     /**
+     * Headers of the streaming request, signed by the provider like any other request of its services.
+     *
+     * The token covers the exact bytes of the body that is sent, the path of the URL and this plugin as component; the
+     * request id is always sent, and the plugin identity headers agree with the token.
+     *
+     * @param  ai_client $client  AI client port.
+     * @param  string    $url     Full URL that is called.
+     * @param  string    $body    Exact bytes of the body that is sent.
+     * @param  string    $sub     The user as it travels in the body (the pseudonym).
+     * @return string[]           Header lines.
+     */
+    public static function build_signed_headers(ai_client $client, string $url, string $body, string $sub): array {
+        return array_merge(
+            self::build_request_headers($client),
+            provider_support::signature_headers(
+                $client->get_license_key(),
+                $url,
+                $body,
+                $sub,
+                $client->get_rate_limit_headers()
+            )
+        );
+    }
+
+    /**
+     * Tell the user about a 429 of the request limit of the AI service.
+     *
+     * @param  string $buffer Raw response body.
+     * @return array|null     A notice, or null when the body is not a request limit refusal.
+     */
+    private static function classify_request_limit(string $buffer): ?array {
+        $body = json_decode($buffer, true);
+        $detail = is_array($body) ? (string)($body['detail'] ?? '') : '';
+
+        if ($detail === 'request_limit_exceeded') {
+            $rawresetat = $body['reset_at'] ?? 0;
+            $resetat = provider_support::bounded_reset_at($rawresetat);
+            \local_dttutor_log('AI_API_RATE_LIMITED', ['reset_at' => $resetat], true);
+            return ['type' => 'notice', 'message' => conversation_gate::retry_message($resetat)];
+        }
+
+        if ($detail === 'request_in_progress') {
+            \local_dttutor_log('AI_API_REQUEST_IN_PROGRESS', [], true);
+            return ['type' => 'notice', 'message' => get_string('error_request_in_progress', 'local_dttutor')];
+        }
+
+        return null;
+    }
+
+    /**
+     * Tell the user about the refusals of the request limit that the AI Provider words for the user.
+     *
+     * They are the license over its site limit (429), the request counter that could not decide (503) and the signature
+     * that was not accepted (401). The text is the one of the answer, or the string of the provider when the answer has
+     * none, so it is shown in the language of the user.
+     *
+     * @param  int    $httpcode HTTP status code.
+     * @param  string $buffer   Raw response body.
+     * @return array|null       A notice, or null when the answer is not one of these refusals.
+     */
+    private static function classify_provider_worded_refusal(int $httpcode, string $buffer): ?array {
+        $refusal = provider_support::worded_refusal($httpcode, $buffer);
+        if ($refusal === null) {
+            return null;
+        }
+
+        \local_dttutor_log('AI_API_REQUEST_REFUSED', ['reason' => $refusal['reason']], true);
+        return ['type' => 'notice', 'message' => $refusal['message']];
+    }
+
+    /**
      * Turn the raw outcome of the chat completion request into the handler response.
      *
      * Logs the same metadata-only events as before the extraction: AI_API_RATE_LIMITED,
@@ -326,11 +405,9 @@ class handler {
             $detail = is_array($err) ? (string)($err['detail'] ?? '') : '';
 
             if ($detail === 'rate_limit_exceeded') {
-                $resetat = (int)($err['reset_at'] ?? 0);
-                $retryat = $resetat > 0
-                    ? userdate($resetat, get_string('strftimedatetime', 'langconfig'))
-                    : '';
-                $message = get_string('error_ratelimit_exceeded', 'local_dttutor', $retryat);
+                $rawresetat = $err['reset_at'] ?? 0;
+                $resetat = provider_support::bounded_reset_at($rawresetat);
+                $message = conversation_gate::retry_message($resetat);
                 \local_dttutor_log('AI_API_RATE_LIMITED', ['reset_at' => $resetat], true);
                 return ['type' => 'notice', 'message' => $message];
             }
@@ -345,6 +422,18 @@ class handler {
                     'code' => $detail,
                 ];
             }
+        }
+
+        if ($httpcode === 429) {
+            $refusal = self::classify_request_limit($buffer);
+            if ($refusal !== null) {
+                return $refusal;
+            }
+        }
+
+        $refusal = self::classify_provider_worded_refusal($httpcode, $buffer);
+        if ($refusal !== null) {
+            return $refusal;
         }
 
         if ($httpcode !== 200 || empty($buffer)) {

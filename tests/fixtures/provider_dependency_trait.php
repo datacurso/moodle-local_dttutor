@@ -48,4 +48,21 @@ trait provider_dependency_trait {
             $this->markTestSkipped('aiprovider_datacurso is not installed.');
         }
     }
+
+    /**
+     * Skip the current test when the installed provider predates the request limit v2 (2026121800).
+     *
+     * The CI pipeline does not install declared dependencies, so without this guard the tests that use the
+     * refusals, the signer or the reset time helper of the provider die with "Class not found".
+     *
+     * @return void
+     */
+    protected function require_request_limit(): void {
+        $this->require_provider();
+        foreach (['reset_time', 'request_signer', 'service_refusal', 'request_limit_exceeded'] as $class) {
+            if (!class_exists('\\aiprovider_datacurso\\local\\' . $class)) {
+                $this->markTestSkipped('aiprovider_datacurso with the request limit v2 is not installed.');
+            }
+        }
+    }
 }
