@@ -9,14 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Compatibility note:** This version is compatible from **Moodle 5.0** to **Moodle 5.3**.
 
-Requires `aiprovider_datacurso` 2.2.0 (2026110900) or later. Brings the changes of 2.0.17 (Moodle 4.5) to Moodle 5.x; what differs is listed under *Changed*.
+Requires `aiprovider_datacurso` 2.5.1 (2026121801) or later, the first one for Moodle 5.x that signs its requests, knows the refusals of the request limit and erases the data the services keep. Brings the changes of 2.0.17 (Moodle 4.5) to Moodle 5.x; what differs is listed under *Changed*.
 
 ### Changed
 
-- **The chat works with the providers of Moodle 5.x that do not sign the requests** (up to 2.5.0): the signature, the words of the refusals and the wording of the time to try again are taken from the provider when it has them (`\local_dttutor\local\provider_support`). Without them the question travels unsigned, the time is written as a date and the refusals use the strings of this plugin. Tests: `tests/proxy/handler_test.php`, `tests/proxy/handler_failures_test.php`
+- **The signature, the words of the refusals and the wording of the time to try again are taken from the AI provider through a single class** (`\local_dttutor\local\provider_support`). Tests: `tests/proxy/handler_test.php`, `tests/proxy/handler_failures_test.php`
 - **A conversation start refused with a plain HTTP 429 is told as the limit** and no longer as a generic error. Test: `tests/proxy/conversation_gate_test.php`
 - **First release for Moodle 5.0 to 5.3 on its own branch** (`MOODLE_503_STABLE`): requires Moodle 5.0; Moodle 4.5 stays on `MOODLE_405_STABLE`
-- Known limitation: the AI service counts the questions of a site whose provider does not sign with a general limit of 10 per user and hour, below the limits of this plugin
 
 ### Privacy
 
@@ -32,7 +31,7 @@ Requires `aiprovider_datacurso` 2.2.0 (2026110900) or later. Brings the changes 
 - The tutor no longer has a fixed English sentence to say that something is not available, which it repeated to students writing in other languages.
 - **A conversation start is no longer counted again after the Moodle cache is purged or expires**: the conversation Moodle stored is taken up again when the AI service still has it. Resetting a conversation also deletes the stored one when the cache no longer holds it. Tests: `tests/httpclient/tutoria_api_test.php`
 - **The chat shows the message of the AI Provider for the other refusals of the request limit**: a license over its site limit (429 `request_site_limit_reached`), a request counter that could not decide (503 `request_limit_unavailable`) and a signature that was not accepted (401 `request_signature_invalid`) are told to the user with the message of the Provider, in the language of the user, instead of the generic error; a conversation that cannot start for one of these reasons is refused with the same message (`handler_failures_test`, `conversation_gate_test`)
-- **The streaming message is signed when the provider can sign**: with a provider that signs (none of Moodle 5.x up to 2.5.0), the request of the chat is signed by the AI Provider (token over the exact bytes of the body, `X-Request-Id`, identity of this plugin), so the service no longer answers 401 `request_signature_invalid` (`handler_test`)
+- **The streaming message is signed**: the request of the chat is now signed by the AI Provider (token over the exact bytes of the body, `X-Request-Id`, identity of this plugin), so the service no longer answers 401 `request_signature_invalid` (`handler_test`)
 - **The chat shows the notice of the request limit of the service**: a 429 `request_limit_exceeded` shows the time to try again and `request_in_progress` asks to wait for the previous answer, instead of the generic error. The time to try again is shown only when it is within the next 24 hours, and a conversation that cannot start because a request is still running is told apart from a limit reached. The user id sent with each message is now the pseudonym of the AI Provider, not the Moodle user id (`handler_failures_test`, `conversation_gate_test`, `handler_test`)
 
 ### Security

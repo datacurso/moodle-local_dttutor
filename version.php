@@ -32,5 +32,5 @@ $plugin->maturity = MATURITY_STABLE;
 $plugin->release = '2.0.18';
 // Plugin dependencies.
 $plugin->dependencies = [
-    'aiprovider_datacurso' => 2026110900,
+    'aiprovider_datacurso' => 2026121801,
 ];
