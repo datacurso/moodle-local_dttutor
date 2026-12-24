@@ -205,25 +205,25 @@ final class provider_availability_test extends \advanced_testcase {
     }
 
     /**
-     * Below every entry point, the client of the AI service cannot be built while the provider is disabled.
+     * Below every entry point, the client of the AI service sends nothing while the provider is disabled.
      *
      * Every path to the service (the chat, the web services, the tasks, the observers and the
-     * privacy provider) goes through client_factory::get(), and the production client refuses to
-     * be built without an enabled provider. A path that skipped its own check still sends nothing.
+     * privacy provider) goes through client_factory::get(), and the Workplace provider checks the
+     * switch of the site and of the tenant before it opens a connection. A path that skipped its
+     * own check still sends nothing.
      */
-    public function test_the_service_client_cannot_be_built_while_the_provider_is_disabled(): void {
+    public function test_the_service_client_sends_nothing_while_the_provider_is_disabled(): void {
         $this->course_with_the_tutor_on();
         $this->assertInstanceOf(ai_client::class, client_factory::get());
 
         $this->disable_the_provider();
 
         try {
-            client_factory::get();
-            $this->fail('The provider is disabled, so its client had to be refused.');
+            client_factory::get()->request('GET', '/chat/history');
+            $this->fail('The provider is disabled, so its client had to refuse the request.');
         } catch (\moodle_exception $e) {
             $this->assertSame('aiprovider_datacurso', $e->module);
+            $this->assertStringStartsWith('providerdisabled', $e->errorcode);
         }
-        $this->expectException(\moodle_exception::class);
-        \core\di::get(\local_dttutor\httpclient\tutoria_api::class);
     }
 }

@@ -18,6 +18,7 @@ namespace local_dttutor\httpclient;
 
 use aiprovider_datacurso\httpclient\ai_services_api;
 use aiprovider_datacurso\httpclient\datacurso_api_base;
+use aiprovider_datacurso\local\outbound_privacy;
 use aiprovider_datacurso\local\ratelimiter;
 
 /**
@@ -112,6 +113,16 @@ final class datacurso_ai_client implements ai_client {
      */
     public function get_site_id(): string {
         return datacurso_api_base::get_site_uuid();
+    }
+
+    /**
+     * Pseudonym the provider uses for the user in every request it sends.
+     *
+     * @param int $userid Moodle user id.
+     * @return string
+     */
+    public function pseudonymise_userid(int $userid): string {
+        return outbound_privacy::pseudonymise_userid($userid);
     }
 
     /**

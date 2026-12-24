@@ -53,6 +53,26 @@ Feature: Opening and closing the chat panel
     Then ".tutor-ia-drawer.show" "css_element" should not exist
 
   @MDL-E2E-002
+  Scenario: The panel on the left closes with a second click on the floating button
+    Given the following config values are set as admin:
+      | avatar_position_data | {"preset":"left","x":"2rem","y":"6rem","drawerside":"left","xref":"left","yref":"bottom"} | local_dttutor |
+    And I am on the "Course 1" course page logged in as "student1"
+    And I click on "[data-action='tutor-ia-toggle']" "css_element"
+    And ".tutor-ia-drawer-left.show" "css_element" should exist
+    When I click on "[data-action='tutor-ia-toggle']" "css_element"
+    Then ".tutor-ia-drawer.show" "css_element" should not exist
+
+  @MDL-E2E-002
+  Scenario: The floating button gives way to the panel on a narrow screen
+    Given I am on the "Course 1" course page logged in as "student1"
+    And I change viewport size to "mobile"
+    And I click on "[data-action='tutor-ia-toggle']" "css_element"
+    And "[data-action='tutor-ia-toggle']" "css_element" should not be visible
+    When I click on ".tutor-ia-close-button" "css_element"
+    Then ".tutor-ia-drawer.show" "css_element" should not exist
+    And "[data-action='tutor-ia-toggle']" "css_element" should be visible
+
+  @MDL-E2E-002
   Scenario: The panel closes with the escape key
     Given I am on the "Course 1" course page logged in as "student1"
     And I click on "[data-action='tutor-ia-toggle']" "css_element"

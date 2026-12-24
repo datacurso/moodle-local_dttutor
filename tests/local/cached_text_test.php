@@ -43,7 +43,9 @@ final class cached_text_test extends \advanced_testcase {
         $this->resetAfterTest();
         $this->setAdminUser();
         // No real service: a privacy deletion still asks it to purge the conversations, and the fake agrees.
-        \core\di::set(\local_dttutor\httpclient\ai_client::class, new fake_ai_client());
+        $fake = new fake_ai_client();
+        $fake->defaultresponse = ['deleted' => true, 'deleted_sessions' => 0, 'deleted_messages' => 0];
+        \core\di::set(\local_dttutor\httpclient\ai_client::class, $fake);
     }
 
     /**
