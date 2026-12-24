@@ -9,14 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Compatibility note:** This version is compatible only with **Moodle Workplace 4.5**.
 
-Requires `aiprovider_datacurso` 2026110901. Brings the changes of 2.0.16 and 2.0.17 of the Moodle 4.5 branch to Moodle Workplace and keeps the licence, the switch and the pending deletions of each tenant. The changes are listed under 2.0.17 below; what differs on Workplace is listed here.
+Requires `aiprovider_datacurso` 2026121802 (1.10.3-wp). Brings the changes of 2.0.16 and 2.0.17 of the Moodle 4.5 branch to Moodle Workplace and keeps the licence, the switch and the pending deletions of each tenant. The changes are listed under 2.0.17 below; what differs on Workplace is listed here.
 
 ### Changed
 
-- **The chat works with the AI provider of Moodle Workplace** (up to 1.10.1-wp), which does not sign the requests: the signature, the words of the refusals and the wording of the time to try again are taken from the provider when it has them (`\local_dttutor\local\provider_support`). Without them the question travels unsigned, the time is written as a date and the refusals use the strings of this plugin. Tests: `tests/proxy/handler_test.php`, `tests/proxy/handler_failures_test.php`
+- **The questions of the chat are signed for the licence of the tenant**, and the words of the refusals and of the time to try again are those of the provider (`\local_dttutor\local\provider_support`). Tests: `tests/proxy/handler_test.php`, `tests/proxy/handler_failures_test.php`
 - **A conversation start refused with a plain HTTP 429 is told as the limit** and no longer as a generic error. Test: `tests/proxy/conversation_gate_test.php`
 - **The deletion of the conversations of a course is confirmed for each tenant**: each tenant is asked with its own licence, and the ones that do not confirm it stay pending on their own
-- Known limitation: the AI service counts the questions of a site whose provider does not sign with a general limit of 10 per user and hour, below the limits of this plugin
 
 ## [2.0.17] - 2026-12-23
 

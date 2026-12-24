@@ -207,11 +207,11 @@ The local deletion always completes, so a privacy request never waits on a third
 
 ### Usage limits
 
-The tutor counts **conversations**, not messages. The Datacurso AI Provider limits how many conversations a user may start (the start of a conversation is the request `/chat/start/v2`); reading, answering and persisting messages do not consume it. The limit is **enabled by default** with a documented value of **10 conversations per user per day**, so a site that configured nothing is protected and nothing errors. The value cannot be changed from Moodle with the AI provider of Moodle Workplace (up to 1.10.1-wp). That provider does not sign the requests either, so the AI service also counts every question with a general limit of **10 per user and hour**.
+The tutor counts **conversations**, not messages. The Datacurso AI Provider limits how many conversations a user may start (the start of a conversation is the request `/chat/start/v2`); reading, answering and persisting messages do not consume it. The limit is **enabled by default** with a documented value of **10 conversations per user per day**, so a site that configured nothing is protected and nothing errors. The value can be lowered for each tenant in the settings of the AI provider; tenants that share one licence share the strictest of their limits. The AI service enforces the default as a maximum: a higher value, or the limit switched off in Moodle, has no effect, and only DataCurso support can raise it for a site. What can be switched off there is the "one request at a time" rule. The AI service counts the questions apart, 300 per user and day by default.
 
 A conversation already started is not counted again when the Moodle cache is purged or expires: the stored conversation is reused while the AI service still has it.
 
-A conversation start refused by the limit is shown in the chat, with the time the user may try again when the service gives it; no answer is requested.
+A conversation start refused by the limit is shown in the chat with the time the user may try again; no answer is requested.
 
 The answers do not pass through the provider, so the tutor closes that path itself, on the server:
 
