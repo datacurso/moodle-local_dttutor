@@ -45,4 +45,25 @@ class behat_local_dttutor extends behat_base {
                 throw new Exception('Unrecognised local_dttutor page type "' . $type . '".');
         }
     }
+
+    /**
+     * Point the AI provider at the local stub of the AI service, so that nothing leaves the test site.
+     *
+     * The region of the licence is recorded as already known: otherwise the provider asks the shop for
+     * it, at its public address, before the first request. Run it after the AI provider is configured.
+     *
+     * @Given /^the tutor is served by the local AI service stub$/
+     */
+    public function the_tutor_is_served_by_the_local_ai_service_stub(): void {
+        global $CFG;
+
+        // The test site is served over HTTP, which the provider only allows for development.
+        set_config('aiprovider_datacurso_allow_insecure_transport', 1);
+        $url = $CFG->wwwroot . '/local/dttutor/tests/behat/fixtures/ai_service_stub.php';
+        set_config('devservicesurl', $url, 'aiprovider_datacurso');
+        set_config('devservicesurleu', $url, 'aiprovider_datacurso');
+        set_config('licenseregion', '0', 'aiprovider_datacurso');
+        set_config('licenseregion_key', \aiprovider_datacurso\local\license_region::fingerprint(), 'aiprovider_datacurso');
+        set_config('licenseregion_checked', time(), 'aiprovider_datacurso');
+    }
 }

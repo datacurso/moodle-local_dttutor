@@ -121,6 +121,7 @@ define([
             this.position = this.drawerElement ? this.drawerElement.getAttribute('data-position') || 'right' : 'right';
             this.pageClass = this.position === 'left' ? 'tutor-ia-shifted-left' : 'tutor-ia-shifted-right';
             // Used for footer-popover positioning via CSS.
+            this.toggleAsideClass = this.position === 'left' ? 'tutor-ia-toggle-aside-left' : 'tutor-ia-toggle-aside-right';
             this.bodyClass = this.position === 'left' ? 'tutor-ia-drawer-open-left' : 'tutor-ia-drawer-open-right';
             // Only where the theme anchors its drawers to the centre (Moodle 5.3) do they step aside.
             this.stepAsideClass = this.drawerElement && this.drawerElement.dataset.anchoredDrawers === '1'
@@ -514,6 +515,22 @@ define([
         }
 
         /**
+         * Whether the open drawer covers the floating button, which can be placed anywhere.
+         *
+         * The offsets are those of the button at rest: they leave out the move aside itself.
+         *
+         * @returns {boolean} True when the button has to step aside to stay within reach.
+         */
+        isToggleCovered() {
+            const start = this.toggleButton.offsetLeft;
+            const drawerWidth = this.drawerElement.offsetWidth;
+            if (this.position === 'left') {
+                return start < drawerWidth;
+            }
+            return start + this.toggleButton.offsetWidth > document.documentElement.clientWidth - drawerWidth;
+        }
+
+        /**
          * Opens the chat drawer.
          */
         openDrawer() {
@@ -530,6 +547,7 @@ define([
             if (this.toggleButton) {
                 this.toggleButton.setAttribute('aria-expanded', 'true');
                 this.setToggleLabel(this.toggleButton.dataset.labelClose);
+                this.toggleButton.classList.toggle(this.toggleAsideClass, this.isToggleCovered());
             }
 
             if (this.pageElement && !this.pageElement.classList.contains(this.pageClass)) {
@@ -568,6 +586,7 @@ define([
             if (this.toggleButton) {
                 this.toggleButton.setAttribute('aria-expanded', 'false');
                 this.setToggleLabel(this.toggleButton.dataset.labelOpen);
+                this.toggleButton.classList.remove(this.toggleAsideClass);
             }
 
             if (this.pageElement && this.pageElement.classList.contains(this.pageClass)) {
@@ -937,13 +956,12 @@ define([
                         if (err.name === 'AbortError' || err.shown) {
                             return; // Cancelled by closeCurrentStream.
                         }
-                        this.hideTypingIndicator();
-                        sendBtn.prop('disabled', false);
+                        // A refused question is over: leave the chat ready for the next one.
+                        this.finalizeStream(sendBtn);
                         ErrorModal.showGeneralError(err.serverMessage || this.strings.errorUnexpected);
                     });
             } catch (error) {
-                this.hideTypingIndicator();
-                sendBtn.prop('disabled', false);
+                this.finalizeStream(sendBtn);
                 ErrorModal.showGeneralError(this.strings.errorInternal.replace('{$a}', error.message));
             }
         }
@@ -1597,8 +1615,8 @@ define([
                     if (err.name === 'AbortError' || err.shown) {
                         return;
                     }
-                    this.hideTypingIndicator();
-                    sendBtn.prop('disabled', false);
+                    // A refused question is over: leave the chat ready for the next one.
+                    this.finalizeStream(sendBtn);
                     ErrorModal.showGeneralError(err.serverMessage || this.strings.errorUnexpected);
                 });
         }

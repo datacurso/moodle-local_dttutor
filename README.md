@@ -69,7 +69,7 @@ All plugins in the suite require the **Datacurso AI Provider** to function.
 
 Before installing AI Tutor Chat, ensure your system meets these requirements:
 
-1. **Moodle 4.5 or later** - This plugin requires Moodle version 4.5 or higher
+1. **Moodle 5.0 to 5.3** - This branch of the plugin supports Moodle 5.0, 5.1, 5.2 and 5.3
 2. **Datacurso AI Provider plugin** - Must be installed and configured
    - Download the free AI Provider plugin from [Moodle Plugins Directory](https://moodle.org/plugins/aiprovider_datacurso)
    - Install the AI Provider plugin
@@ -177,13 +177,14 @@ AI Tutor Chat processes personal data both inside Moodle and in the external Dat
 |---|---|---|
 | `local_dttutor_course_config` | The per-course enablement flag and the ID of the user who last edited it | Enable the tutor per course |
 | `local_dttutor_session` | One handle per user, course and activity of the chat session opened in the Datacurso AI service (no message content) | Reuse the remote session and be able to delete it later |
+| User preference `local_dttutor_dayquota_<course id>` | The number of questions the user asked today in that course (exported and deleted by privacy requests; also removed with the user or the course, and by the retention task) | Apply the daily quota |
 | Cache `local_dttutor/sessions` | The same session handles, for fast lookup | Avoid creating a new remote session on every request |
 | Cache `local_dttutor/file_text` | The text read out of each course document, by content hash of the file (a week) | Read a document once instead of on every question |
 | Cache `local_dttutor/course_knowledge` | The course knowledge block built for each user and course, which carries that text (a day) | Avoid rebuilding it on every question |
 
 ### Sent to the Datacurso AI service
 
-Every request made through the Datacurso AI Provider carries the site URL, an anonymous site identifier, the user ID, the user's language and timezone. On top of that, the tutor sends:
+Every request made through the Datacurso AI Provider carries the site URL, an anonymous site identifier, a pseudonym of the user (never the Moodle user ID, also not in the streamed answer request the tutor makes itself), the user's language and timezone. On top of that, the tutor sends:
 
 - the chat messages written by the user and the tutor's previous answers;
 - the course structure visible to that user (activities, sections, dates, maximum grades) and the URL of the page the message was sent from;
@@ -197,7 +198,7 @@ Nothing else from the client (for example the user's name or arbitrary page meta
 ### Export and deletion
 
 - **Privacy API export** returns, per course, the user's stored session handles with **the messages of each conversation**, read page by page from the Datacurso AI service, and the course configuration entries they edited. When the service cannot be reached the export still completes and says, for each conversation, that its messages could not be read and why, so it never looks complete when it is not.
-- **Privacy API deletion** (per user, per course, or for a set of users in a course) asks the Datacurso AI service to delete every conversation of that user and course, including the ones opened before the session handles began to be stored, and then deletes the stored session rows. The reference to the last editor of the course configuration is cleared; the course configuration itself is kept because it belongs to the course, not to a person. The cached course knowledge block of each user concerned is removed; a deletion for the whole course also removes the cached text of its documents.
+- **Privacy API deletion** (per user, per course, or for a set of users in a course) asks the Datacurso AI service to delete every conversation of that user and course, including the ones opened before the session handles began to be stored. The deletion only counts as done when the service answers that it was carried out and how many conversations and messages it removed; any other answer keeps it pending and retried, and a confirmed one leaves a log entry (event "Conversations deleted at the AI service") with the scope and the counts, without naming the person. Then it deletes the stored session rows. The reference to the last editor of the course configuration is cleared; the course configuration itself is kept because it belongs to the course, not to a person. The cached course knowledge block of each user concerned is removed; a deletion for the whole course also removes the cached text of its documents.
 - **Course deletion** removes the course configuration and the course's sessions (locally and remotely). Before the course is deleted, the cached text of its documents and the cached course knowledge blocks are removed as well.
 - **User deletion** removes the user's sessions (locally and remotely) and the cached course knowledge blocks.
 - **Retention**: the scheduled task *Delete conversations past the retention period* removes the conversations older than the configured number of days, here and in the AI service.
@@ -206,18 +207,19 @@ The local deletion always completes, so a privacy request never waits on a third
 
 ### Usage limits
 
-The tutor sets no quota of its own. As with the AI providers of Moodle core (OpenAI and Azure AI offer an optional site-wide and per-user rate limit, disabled by default), the limit is set in the AI provider, and the administrator of each site decides whether to enable it and with which values, according to the number of users, the expected use and the credits available.
+The tutor counts **conversations**, not messages. The Datacurso AI Provider limits how many conversations a user may start (the start of a conversation is the request `/chat/start/v2`); reading, answering and persisting messages do not consume it. The limit is **enabled by default** with a documented value of **10 conversations per user per day**, so a site that configured nothing is protected and nothing errors. The administrator can change the value, or turn it off explicitly, in the AI provider (*Site administration > Reports > General report Datacurso AI > Configuration*).
 
-The Datacurso AI Provider holds the limit of every plugin of the suite in *Site administration > Reports > General report Datacurso AI > Configuration* (also linked from the settings of the provider). For **Tutor AI** the administrator can set:
+A conversation already started is not counted again when the Moodle cache is purged or expires: the stored conversation is reused while the AI service still has it.
 
-| Setting | Meaning |
-|---|---|
-| Enable rate limit | Whether the per-user limit applies to the tutor. |
-| Credit limit per window | Credits one user may consume within the window. `0` for unlimited. |
-| Time window | Length of the window the credits are counted in. |
-| Credits per action | Estimated credits one question costs. A question is refused upfront when fewer credits remain in the window. |
+A conversation start refused by the limit is shown in the chat with the time the user may try again; no answer is requested.
 
-The tutor sends this limit with every question, and the Datacurso AI service enforces it on the consumption of each user, outside Moodle, so it holds across sessions and web servers. A question over the limit is refused, and the chat tells the user when they may ask again. **Enabling this limit is the control recommended for every site that offers the tutor to its users.**
+The answers do not pass through the provider, so the tutor closes that path itself, on the server:
+
+| Rule | Detail |
+| --- | --- |
+| Answers only in a started conversation | A question is answered only in the conversation Moodle stored for that user, course and module when its start was accepted. The browser never names the conversation. If the start was refused or failed, the question is not sent to the service. |
+| Questions per user, course and day | Each user may ask **100 questions** per course and day by default (setting *Questions per user, course and day*), counted across all conversations. The question is reserved before the AI service is contacted and counts even when its answer fails; if the counter cannot be checked it is refused. The day is the calendar day of the site time zone. `0` accepts no question; there is no unlimited value. |
+| Messages per conversation | Each conversation accepts **30 messages** by default (setting *Messages per conversation*; `0` turns it off). A user who reaches it starts a new conversation, which counts against the limit above. |
 
 Independently of that limit, each user may have only **one question in flight per course**. While an answer is on its way, a second question of the same user in the same course (from another tab or device, or sent directly to the chat proxy) is refused with HTTP 429 before any service is contacted, and the chat tells the user to wait for the answer. Other users, and the same user in other courses, are not affected. The lock uses the Moodle lock API (`\core\lock\lock_config`), so it holds across web servers that share the database.
 

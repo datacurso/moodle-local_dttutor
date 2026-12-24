@@ -17,7 +17,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: transform 0.2s ease, box-shadow 0.2s ease, left 0.3s ease, right 0.3s ease, top 0.3s ease, bottom 0.3s ease;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, left 0.3s ease, right 0.3s ease, top 0.3s ease, bottom 0.3s ease, translate 0.2s ease;
     padding: 0;
     overflow: hidden;
 }
@@ -141,8 +141,23 @@ body.pagelayout-standard.tutor-ia-drawers-step-aside.tutor-ia-drawer-open-left #
     margin-right: 0;
 }
 
+/* The floating button also closes the panel, so it steps aside when the panel would cover it. */
+.tutor-ia-toggle-aside-right {
+    translate: calc(-1 * var(--tutor-ia-drawer-width)) 0;
+}
+
+.tutor-ia-toggle-aside-left {
+    translate: var(--tutor-ia-drawer-width) 0;
+}
+
 /* Too narrow to shift anything: the panel takes the screen while it is open. */
 @media (max-width: 576px) {
+    /* There is no room for the button beside the panel, which has its own close button. */
+    .tutor-ia-toggle-aside-right,
+    .tutor-ia-toggle-aside-left {
+        visibility: hidden;
+    }
+
     .tutor-ia-shifted-right,
     .tutor-ia-shifted-left {
         padding-right: 0;

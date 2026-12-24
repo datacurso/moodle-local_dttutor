@@ -49,6 +49,8 @@ class purge_old_conversations extends \core\task\scheduled_task {
      * Delete every conversation older than the retention period, here and in the AI service.
      */
     public function execute(): void {
+        \local_dttutor\proxy\daily_quota::forget_past_days();
+
         $days = (int)get_config('local_dttutor', 'retention_days');
         if ($days <= 0) {
             // No period agreed: conversations are kept until the user, the course or a privacy
